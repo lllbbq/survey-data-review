@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+import io
+import math
+
+import pandas as pd
+import streamlit as st
+
+
+st.set_page_config(
+    page_title="Survey Data Review",
+    page_icon="🧭",
+    layout="wide",
+)
+
+
+def load_table(file_name: str, file_bytes: bytes, sheet_name: str | None = None) -> pd.DataFrame:
+    """Read a CSV or one worksheet from an uploaded Excel workbook in memory."""
+    if file_name.lower().endswith(".csv"):
+        return pd.read_csv(io.BytesIO(file_bytes))
+    return pd.read_excel(
+        io.BytesIO(file_bytes),
+        sheet_name=sheet_name,
+        engine="openpyxl",
+    )
+
+
+def make_review_report(
+    data: pd.DataFrame,
+    item_columns: list[str],
+    id_column: str | None,
+    missing_threshold: int,
+    minimum_answered_for_straightline: int,
+) -> pd.DataFrame:
+    """Return a row-position-only list of records that may merit human review."""
+    items = data.loc[:, item_columns]
+    answered = items.notna().sum(axis=1)
+    missing_count = len(item_columns) - answered
+    missing_percent = (missing_count / len(item_columns)) * 100
+    same_answer = (items.nunique(axis=1, dropna=True) == 1) & (
+        answered >= minimum_answered_for_straightline
+    )
+
+    complete = answered == len(item_columns)
+    duplicate_response = pd.Series(False, index=data.index)
+    if complete.any():
+        duplicate_response.loc[complete] = items.loc[complete].duplicated(keep=False)
+
+    duplicate_id = pd.Series(False, index=data.index)
+    if id_column:
+        normalized_id = data[id_column].astype("string").str.strip().replace("", pd.NA)
+        has_id = normalized_id.notna()
+        duplicate_id.loc[has_id] = normalized_id.loc[has_id].duplicated(keep=False)
+
+    rows: list[dict[str, object]] = []
+    for position, index in enumerate(data.index):
+        flags: list[str] = []
+        if missing_count.loc[index] > 0 and missing_percent.loc[index] >= missing_threshold:
+            flags.append(f"缺失比例達 {missing_percent.loc[index]:.0f}%")
+        if same_answer.loc[index]:
+            flags.append("已回答題目均為相同答案")
+        if duplicate_response.loc[index]:
+            flags.append("完整題目答案與其他列完全相同")
+        if duplicate_id.loc[index]:
+            flags.append("受試者 ID 重複")
+
+        if flags:
+            rows.append(
+                {
+                    "資料列位置": position + 2,
+                    "待人工複核原因": "；".join(flags),
+                    "未回答題數": int(missing_count.loc[index]),
+                    "已回答題數": int(answered.loc[index]),
+                }
+            )
+
+    return pd.DataFrame(
+        rows,
+        columns=["資料列位置", "待人工複核原因", "未回答題數", "已回答題數"],
+    )
+
+
+st.title("Survey Data Review")
+st.caption("問卷資料的初步檢視工具：標記線索，保留研究者判斷。")
+
+st.info(
+    "檔案只在執行中的應用記憶體內處理；本工具不會自動刪除資料或判定答卷無效。"
+    "請把每個標記當作複核線索，並依你的研究計畫與方法作決定。"
+)
+
+uploaded = st.file_uploader(
+    "選擇問卷資料檔",
+    type=["csv", "xlsx"],
+    help="支援 CSV 與 XLSX。建議先移除姓名、電話等直接識別資訊。",
+)
+
+if uploaded is None:
+    st.markdown(
+        """
+        **目前可檢查**
+
+        - 題目缺失比例達到你設定的門檻
+        - 多個題目出現完全相同的作答模式
+        - 完整題目答案完全重複
+        - 受試者 ID 重複（選填）
+
+        開始前請先準備每列一位受試者、第一列為欄位名稱的 CSV 或 Excel 檔。
+        """
+    )
+    st.stop()
+
+file_bytes = uploaded.getvalue()
+sheet_name: str | None = None
+
+if uploaded.name.lower().endswith(".xlsx"):
+    try:
+        workbook = pd.ExcelFile(io.BytesIO(file_bytes), engine="openpyxl")
+        sheet_name = st.selectbox("選擇工作表", workbook.sheet_names)
+    except Exception as exc:
+        st.error(f"無法讀取 Excel 工作簿：{exc}")
+        st.stop()
+
+try:
+    frame = load_table(uploaded.name, file_bytes, sheet_name)
+except Exception as exc:
+    st.error(f"無法讀取資料：{exc}")
+    st.stop()
+
+if frame.empty or len(frame.columns) == 0:
+    st.warning("檔案中沒有可檢查的資料列或欄位。")
+    st.stop()
+
+st.write(f"已載入 **{len(frame):,}** 列、**{len(frame.columns):,}** 個欄位。")
+
+with st.sidebar:
+    st.header("檢查設定")
+    id_choices = ["不檢查 ID", *list(frame.columns)]
+    chosen_id = st.selectbox("受試者 ID 欄位（選填）", id_choices)
+    id_column = None if chosen_id == "不檢查 ID" else chosen_id
+
+    item_options = [column for column in frame.columns if column != id_column]
+    item_columns = st.multiselect(
+        "選擇要檢查的題目欄位",
+        options=item_options,
+        help="請只選問卷題目；不要選 ID、時間戳記或其他識別欄位。",
+    )
+
+    if len(item_columns) >= 3:
+        missing_threshold = st.slider(
+            "缺失比例標記門檻（%）",
+            min_value=1,
+            max_value=100,
+            value=20,
+        )
+        default_minimum = min(len(item_columns), max(3, math.ceil(len(item_columns) * 0.8)))
+        minimum_answered = st.slider(
+            "判斷相同作答模式所需的最少已答題數",
+            min_value=3,
+            max_value=len(item_columns),
+            value=default_minimum,
+        )
+
+if len(item_columns) < 3:
+    st.warning("請在左側至少選擇 3 個題目欄位，再產生複核清單。")
+    st.stop()
+
+report = make_review_report(
+    data=frame,
+    item_columns=item_columns,
+    id_column=id_column,
+    missing_threshold=missing_threshold,
+    minimum_answered_for_straightline=minimum_answered,
+)
+
+first_metric, second_metric, third_metric = st.columns(3)
+first_metric.metric("資料列", f"{len(frame):,}")
+second_metric.metric("標記待複核", f"{len(report):,}")
+third_metric.metric("題目欄位", f"{len(item_columns):,}")
+
+st.subheader("待人工複核清單")
+if report.empty:
+    st.success("依目前設定，沒有資料列觸發複核標記。這不代表資料已通過完整品質或效度檢驗。")
+else:
+    st.dataframe(report, use_container_width=True, hide_index=True)
+    csv_bytes = report.to_csv(index=False).encode("utf-8-sig")
+    st.download_button(
+        "下載複核清單（CSV）",
+        data=csv_bytes,
+        file_name="survey-data-review-flags.csv",
+        mime="text/csv",
+    )
+
+with st.expander("判讀限制"):
+    st.markdown(
+        """
+        - 相同作答不必然代表低品質；量表設計、題目內容與受試者特徵都可能造成此模式。
+        - 完全重複的題目答案只表示所選欄位相同，不能單獨證明是重複受試者。
+        - ID 重複、缺失比例與列位置標記都需要依資料蒐集流程複核。
+        - 本工具不計算信度、效度或樣本排除決策，也不會修改原始資料。
+        """
+    )
