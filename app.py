@@ -14,15 +14,58 @@ st.set_page_config(
 )
 
 
-def load_table(file_name: str, file_bytes: bytes, sheet_name: str | None = None) -> pd.DataFrame:
-    """Read a CSV or one worksheet from an uploaded Excel workbook in memory."""
+SAMPLE_CSV = """respondent_id,q1,q2,q3,q4,q5
+S001,5,4,5,4,5
+S002,1,1,1,1,1
+S003,5,,4,,5
+S004,2,3,2,4,3
+S005,4,4,3,4,2
+S006,3,3,3,3,3
+S007,5,4,5,4,5
+S004,1,2,3,4,5
+S009,2,2,2,2,2
+S010,5,4,3,2,1
+"""
+
+
+def load_table(
+    file_name: str,
+    file_bytes: bytes,
+    sheet_name: str | None = None,
+) -> tuple[pd.DataFrame, str | None]:
+    """Read a CSV or one Excel worksheet; CSV encoding is detected by trying common formats."""
     if file_name.lower().endswith(".csv"):
-        return pd.read_csv(io.BytesIO(file_bytes))
-    return pd.read_excel(
+        for encoding in ("utf-8-sig", "cp949", "euc-kr"):
+            try:
+                return pd.read_csv(io.BytesIO(file_bytes), encoding=encoding), encoding
+            except UnicodeDecodeError:
+                continue
+            except pd.errors.ParserError as exc:
+                raise ValueError(
+                    "CSV 欄位格式不一致。請確認每一列的分隔符號與欄位數相同。"
+                ) from exc
+        raise ValueError("無法辨識 CSV 編碼。請另存為 UTF-8、CP949 或 EUC-KR 格式。")
+
+    frame = pd.read_excel(
         io.BytesIO(file_bytes),
         sheet_name=sheet_name,
         engine="openpyxl",
     )
+    return frame, None
+
+
+def normalize_blank_cells(data: pd.DataFrame) -> pd.DataFrame:
+    """Treat cells containing only whitespace as missing without changing numeric values."""
+    cleaned = data.copy()
+    for column in cleaned.columns:
+        if pd.api.types.is_object_dtype(cleaned[column].dtype) or isinstance(
+            cleaned[column].dtype, pd.StringDtype
+        ):
+            blank = cleaned[column].map(
+                lambda value: isinstance(value, str) and not value.strip()
+            )
+            cleaned.loc[blank, column] = pd.NA
+    return cleaned
 
 
 def make_review_report(
@@ -32,8 +75,8 @@ def make_review_report(
     missing_threshold: int,
     minimum_answered_for_straightline: int,
 ) -> pd.DataFrame:
-    """Return a row-position-only list of records that may merit human review."""
-    items = data.loc[:, item_columns]
+    """Return row positions and review reasons only; never include source answers."""
+    items = data.loc[:, item_columns].reset_index(drop=True)
     answered = items.notna().sum(axis=1)
     missing_count = len(item_columns) - answered
     missing_percent = (missing_count / len(item_columns)) * 100
@@ -42,26 +85,32 @@ def make_review_report(
     )
 
     complete = answered == len(item_columns)
-    duplicate_response = pd.Series(False, index=data.index)
+    duplicate_response = pd.Series(False, index=items.index)
     if complete.any():
         duplicate_response.loc[complete] = items.loc[complete].duplicated(keep=False)
 
-    duplicate_id = pd.Series(False, index=data.index)
+    duplicate_id = pd.Series(False, index=items.index)
     if id_column:
-        normalized_id = data[id_column].astype("string").str.strip().replace("", pd.NA)
+        normalized_id = (
+            data[id_column]
+            .reset_index(drop=True)
+            .astype("string")
+            .str.strip()
+            .replace("", pd.NA)
+        )
         has_id = normalized_id.notna()
         duplicate_id.loc[has_id] = normalized_id.loc[has_id].duplicated(keep=False)
 
     rows: list[dict[str, object]] = []
-    for position, index in enumerate(data.index):
+    for position in range(len(items)):
         flags: list[str] = []
-        if missing_count.loc[index] > 0 and missing_percent.loc[index] >= missing_threshold:
-            flags.append(f"缺失比例達 {missing_percent.loc[index]:.0f}%")
-        if same_answer.loc[index]:
+        if missing_count.iloc[position] > 0 and missing_percent.iloc[position] >= missing_threshold:
+            flags.append(f"缺失比例達 {missing_percent.iloc[position]:.0f}%")
+        if same_answer.iloc[position]:
             flags.append("已回答題目均為相同答案")
-        if duplicate_response.loc[index]:
+        if duplicate_response.iloc[position]:
             flags.append("完整題目答案與其他列完全相同")
-        if duplicate_id.loc[index]:
+        if duplicate_id.iloc[position]:
             flags.append("受試者 ID 重複")
 
         if flags:
@@ -69,14 +118,21 @@ def make_review_report(
                 {
                     "資料列位置": position + 2,
                     "待人工複核原因": "；".join(flags),
-                    "未回答題數": int(missing_count.loc[index]),
-                    "已回答題數": int(answered.loc[index]),
+                    "缺失比例 (%)": round(float(missing_percent.iloc[position]), 1),
+                    "未回答題數": int(missing_count.iloc[position]),
+                    "已回答題數": int(answered.iloc[position]),
                 }
             )
 
     return pd.DataFrame(
         rows,
-        columns=["資料列位置", "待人工複核原因", "未回答題數", "已回答題數"],
+        columns=[
+            "資料列位置",
+            "待人工複核原因",
+            "缺失比例 (%)",
+            "未回答題數",
+            "已回答題數",
+        ],
     )
 
 
@@ -86,6 +142,14 @@ st.caption("問卷資料的初步檢視工具：標記線索，保留研究者�
 st.info(
     "檔案只在執行中的應用記憶體內處理；本工具不會自動刪除資料或判定答卷無效。"
     "請把每個標記當作複核線索，並依你的研究計畫與方法作決定。"
+)
+
+st.download_button(
+    "下載合成範例資料（CSV）",
+    data=SAMPLE_CSV.encode("utf-8-sig"),
+    file_name="sample_survey.csv",
+    mime="text/csv",
+    help="僅含虛構作答，可用來試用各種複核標記。",
 )
 
 uploaded = st.file_uploader(
@@ -115,13 +179,17 @@ sheet_name: str | None = None
 if uploaded.name.lower().endswith(".xlsx"):
     try:
         workbook = pd.ExcelFile(io.BytesIO(file_bytes), engine="openpyxl")
+        if not workbook.sheet_names:
+            st.error("這個 Excel 工作簿沒有可讀取的工作表。")
+            st.stop()
         sheet_name = st.selectbox("選擇工作表", workbook.sheet_names)
     except Exception as exc:
         st.error(f"無法讀取 Excel 工作簿：{exc}")
         st.stop()
 
 try:
-    frame = load_table(uploaded.name, file_bytes, sheet_name)
+    frame, detected_encoding = load_table(uploaded.name, file_bytes, sheet_name)
+    frame = normalize_blank_cells(frame)
 except Exception as exc:
     st.error(f"無法讀取資料：{exc}")
     st.stop()
@@ -131,6 +199,8 @@ if frame.empty or len(frame.columns) == 0:
     st.stop()
 
 st.write(f"已載入 **{len(frame):,}** 列、**{len(frame.columns):,}** 個欄位。")
+if detected_encoding:
+    st.caption(f"CSV 編碼：{detected_encoding}")
 
 with st.sidebar:
     st.header("檢查設定")
@@ -178,6 +248,7 @@ second_metric.metric("標記待複核", f"{len(report):,}")
 third_metric.metric("題目欄位", f"{len(item_columns):,}")
 
 st.subheader("待人工複核清單")
+st.caption("列位置以第一列為欄位名稱計算；報告只列位置與原因，不含作答內容。")
 if report.empty:
     st.success("依目前設定，沒有資料列觸發複核標記。這不代表資料已通過完整品質或效度檢驗。")
 else:

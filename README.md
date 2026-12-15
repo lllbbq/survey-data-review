@@ -11,7 +11,9 @@ A small, local-first review aid for survey researchers. It flags response rows t
 - Exact duplicate answers across all selected items, among complete rows
 - Repeated respondent IDs, when you select an ID column
 
-The downloadable report contains row positions and reasons only. It does not include the original answers or copy the source file.
+Whitespace-only cells are treated as missing. CSV files are tried as UTF-8, CP949, and EUC-KR, which covers common exports in English and Korean workflows. The downloadable report includes the input row position, review reasons, missing percentage, and answered/missing item counts. It never includes the original answers or copies the source file.
+
+You can download a synthetic CSV from the app or use [`sample_survey.csv`](sample_survey.csv) to try the review flags. The sample contains fictional data only.
 
 ## Run locally
 
@@ -22,7 +24,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Then open the local address printed by Streamlit. Upload a CSV or XLSX file, choose the worksheet if needed, select only the questionnaire item columns, and set the review thresholds.
+Then open the local address printed by Streamlit. Upload a CSV or XLSX file, choose the worksheet if needed, select only the questionnaire item columns, and set the review thresholds. The app reports the encoding it used for a CSV.
 
 ## Privacy
 
