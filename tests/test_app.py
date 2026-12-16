@@ -70,6 +70,20 @@ def test_skips_export_preamble_and_reports_original_row_position() -> None:
     assert report["資料列位置"].tolist() == [4]
 
 
+def test_preserves_zero_padded_codes_and_reads_decimal_comma() -> None:
+    raw = "ID;code;amount\nA01;01;1.234,50\nA02;02;2.000,00\n"
+    frame, _, _ = app.load_table(
+        "responses.txt",
+        raw.encode("utf-8"),
+        encoding_choice="UTF-8",
+        delimiter_choice="分號 ;",
+        decimal_mark=",",
+        thousands_mark=".",
+    )
+    assert frame["code"].tolist() == ["01", "02"]
+    assert frame["amount"].tolist() == pytest.approx([1234.5, 2000.0])
+
+
 def test_review_handles_one_or_two_items_without_straightline_flag() -> None:
     data = pd.DataFrame({"q1": [1, 2], "q2": [1, None]})
     report = app.make_review_report(data, ["q1", "q2"], None, 50, 2)
@@ -133,10 +147,16 @@ def test_analysis_bundle_maps_unicode_and_runs_python_script(tmp_path) -> None:
         assert schema["id_values_included"] is False
         assert schema["numeric_variables"] == ["v0001"]
         assert schema["AMOS_numeric_variables"] == ["v0001"]
+        assert not zipped.read("analysis_data_AMOS.csv").startswith(b"\xef\xbb\xbf")
         dictionary = zipped.read("variable_dictionary.csv").decode("utf-8-sig")
         assert "滿意度（總體）" in dictionary
         assert "受試者編號" not in dictionary
         assert "整體滿意程度" in zipped.read("analysis_spss.sps").decode("utf-8-sig")
+        report_frequencies = pd.read_csv(
+            io.BytesIO(zipped.read("categorical_frequencies.csv")),
+            encoding="utf-8-sig",
+        )
+        assert "滿意度（總體）" in report_frequencies["題目欄位"].tolist()
         amos_data = pd.read_csv(
             io.BytesIO(zipped.read("analysis_data_AMOS.csv")),
             encoding="utf-8-sig",
@@ -171,6 +191,11 @@ def test_analysis_bundle_maps_unicode_and_runs_python_script(tmp_path) -> None:
     assert numeric["n"] == 2
     assert numeric["missing"] == 1
     assert numeric["mean"] == pytest.approx(4.5)
+    py_frequencies = pd.read_csv(run_dir / "analysis_frequencies_python.csv")
+    py_numeric_frequencies = py_frequencies.loc[
+        py_frequencies["variable"] == "v0001"
+    ]
+    assert pd.to_numeric(py_numeric_frequencies["value"]).tolist() == [4.0, 5.0]
 
     rscript = shutil.which("Rscript")
     if rscript:
@@ -187,4 +212,9 @@ def test_analysis_bundle_maps_unicode_and_runs_python_script(tmp_path) -> None:
         assert r_numeric["n"] == 2
         assert r_numeric["missing"] == 1
         assert r_numeric["mean"] == pytest.approx(4.5)
+        r_frequencies = pd.read_csv(run_dir / "analysis_frequencies_R.csv")
+        r_numeric_frequencies = r_frequencies.loc[
+            r_frequencies["variable"] == "v0001"
+        ]
+        assert pd.to_numeric(r_numeric_frequencies["value"]).tolist() == [4, 5]
 

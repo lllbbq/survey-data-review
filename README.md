@@ -13,7 +13,7 @@ Supported file types:
 - Statistical files: SPSS SAV, ZSAV, and POR; Stata DTA; SAS7BDAT and XPT
 - JSON records and JSON Lines
 
-Text files support automatic detection and manual selection of UTF-8, UTF-8 with BOM, UTF-16, CP949, EUC-KR, GB18030, Big5, Shift-JIS, Windows-1252, and Latin-1. Delimiters can also be selected manually. Automatic encoding detection is best-effort; confirm that headers and answers display correctly.
+Text files support automatic detection and manual selection of UTF-8, UTF-8 with BOM, UTF-16, CP949, EUC-KR, GB18030, Big5, Shift-JIS, Windows-1252, and Latin-1. Delimiters, decimal marks, and thousands separators can also be selected manually. Numeric-looking codes with leading zeroes are kept as text to avoid changing values. Automatic encoding detection is best-effort; confirm that headers and answers display correctly.
 
 Online services vary in preamble rows, header rows, multiple-selection encoding, and export settings. Choose the row that contains the field names when the first row is not the header. The app does not guess whether a comma-separated or multi-column response represents a multiple-choice item, and it does not automatically recode text answers. Password-protected files, highly nested JSON, vendor-specific binary formats, and every service-specific export cannot be guaranteed. When needed, save the responses as a UTF-8 CSV or Excel workbook first.
 

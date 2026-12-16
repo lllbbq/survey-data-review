@@ -36,6 +36,7 @@ ENCODING_OPTIONS = [
     "GB18030", "Big5", "Shift-JIS", "Windows-1252", "Latin-1",
 ]
 DELIMITER_OPTIONS = ["自動偵測", "逗號 ,", "定位點 Tab", "分號 ;", "直線 |"]
+THOUSANDS_OPTIONS = ["不使用", "逗號 ,", "句點 .", "空白"]
 DELIMITER_VALUES = {
     "逗號 ,": ",",
     "定位點 Tab": "\t",
@@ -69,6 +70,8 @@ def _delimited_text(
     encoding_choice: str,
     delimiter_choice: str,
     header_row: int,
+    decimal_mark: str,
+    thousands_mark: str | None,
 ) -> tuple[pd.DataFrame, str]:
     candidates: list[str] = []
     if encoding_choice != "自動偵測":
@@ -110,11 +113,13 @@ def _delimited_text(
                 io.StringIO(text),
                 sep=chosen_delimiter,
                 header=header_row - 1,
+                dtype="string",
                 engine="python",
                 keep_default_na=False,
                 na_values=[""],
                 on_bad_lines="error",
             )
+            frame = _infer_safe_numeric_columns(frame, decimal_mark, thousands_mark)
             return frame, encoding
         except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
             raise ValueError(
@@ -128,6 +133,45 @@ def _delimited_text(
     raise ValueError("無法辨識這個文字檔的編碼。")
 
 
+def _infer_safe_numeric_columns(
+    frame: pd.DataFrame,
+    decimal_mark: str = ".",
+    thousands_mark: str | None = None,
+) -> pd.DataFrame:
+    """Infer numeric response columns without stripping code-like leading zeroes."""
+    converted = frame.copy()
+    if thousands_mark == decimal_mark:
+        thousands_mark = None
+    for column in converted.columns:
+        series = converted[column]
+        if not (
+            pd.api.types.is_object_dtype(series.dtype)
+            or isinstance(series.dtype, pd.StringDtype)
+        ):
+            continue
+        raw = series.astype("string").str.strip()
+        present = raw.notna() & raw.ne("")
+        tokens = raw.loc[present]
+        if tokens.empty:
+            continue
+        normalized = tokens
+        if thousands_mark:
+            normalized = normalized.str.replace(thousands_mark, "", regex=False)
+        if decimal_mark != ".":
+            normalized = normalized.str.replace(decimal_mark, ".", regex=False)
+        numbers = pd.to_numeric(normalized, errors="coerce")
+        has_leading_zero_code = tokens.str.match(r"^[+-]?0\d+$").any()
+        has_long_integer_code = tokens.str.match(r"^[+-]?\d{16,}$").any()
+        if numbers.notna().all() and not has_leading_zero_code and not has_long_integer_code:
+            cleaned = raw
+            if thousands_mark:
+                cleaned = cleaned.str.replace(thousands_mark, "", regex=False)
+            if decimal_mark != ".":
+                cleaned = cleaned.str.replace(decimal_mark, ".", regex=False)
+            converted[column] = pd.to_numeric(cleaned, errors="coerce")
+    return converted
+
+
 def load_table(
     file_name: str,
     file_bytes: bytes,
@@ -135,6 +179,8 @@ def load_table(
     encoding_choice: str = "自動偵測",
     delimiter_choice: str = "自動偵測",
     header_row: int = 1,
+    decimal_mark: str = ".",
+    thousands_mark: str | None = None,
 ) -> tuple[pd.DataFrame, str | None, dict[str, str]]:
     """Load common survey exports from memory and retain statistical-file labels."""
     extension = Path(file_name).suffix.lower()
@@ -142,7 +188,13 @@ def load_table(
 
     if extension in {f".{item}" for item in DELIMITED_EXTENSIONS}:
         frame, encoding = _delimited_text(
-            file_bytes, extension, encoding_choice, delimiter_choice, header_row
+            file_bytes,
+            extension,
+            encoding_choice,
+            delimiter_choice,
+            header_row,
+            decimal_mark,
+            thousands_mark,
         )
         return frame, encoding, metadata_labels
 
@@ -763,7 +815,7 @@ def make_analysis_bundle(
     ]
     amos_frame = selected.iloc[:, amos_positions].copy()
     amos_csv_bytes = (
-        amos_frame.to_csv(index=False, na_rep="").encode("utf-8-sig")
+        amos_frame.to_csv(index=False, na_rep="").encode("utf-8")
         if amos_frame.shape[1]
         else b""
     )
@@ -943,6 +995,8 @@ def main() -> None:
     extension = Path(uploaded.name).suffix.lower()
     encoding_choice = "自動偵測"
     delimiter_choice = "自動偵測"
+    decimal_mark = "."
+    thousands_mark: str | None = None
     header_row = 1
     if (
         extension in {f".{item}" for item in DELIMITED_EXTENSIONS}
@@ -965,6 +1019,22 @@ def main() -> None:
                     DELIMITER_OPTIONS,
                     index=1 if extension == ".tsv" else 0,
                 )
+                decimal_choice = st.selectbox(
+                    "小數點符號",
+                    ["句點 .", "逗號 ,"],
+                    help="部分地區使用逗號作小數點；請依匯出格式選擇。",
+                )
+                decimal_mark = "," if decimal_choice == "逗號 ," else "."
+                thousands_choice = st.selectbox(
+                    "千分位符號",
+                    THOUSANDS_OPTIONS,
+                    help="如資料使用千分位符號，請選擇；不能與小數點符號相同。",
+                )
+                thousands_mark = {
+                    "逗號 ,": ",",
+                    "句點 .": ".",
+                    "空白": " ",
+                }.get(thousands_choice)
 
     sheet_name: str | None = None
     if extension in EXCEL_ENGINES:
@@ -986,6 +1056,8 @@ def main() -> None:
             encoding_choice,
             delimiter_choice,
             int(header_row),
+            decimal_mark,
+            thousands_mark,
         )
         frame = normalize_blank_cells(frame)
     except Exception as exc:
@@ -1072,6 +1144,8 @@ def main() -> None:
         "input_format": extension.lstrip("."),
         "worksheet": sheet_name,
         "header_row": int(header_row),
+        "decimal_mark": decimal_mark,
+        "thousands_mark": thousands_mark,
         "text_encoding": detected_encoding,
         "row_count": int(len(frame)),
         "item_columns": item_columns,
