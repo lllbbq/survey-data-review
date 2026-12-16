@@ -25,10 +25,10 @@ You can download a synthetic CSV from the app or use [sample_survey.csv](sample_
 
 Use Python 3.10 or newer. From this folder, install the dependencies and start the app:
 
-\`\`\`bash
+```bash
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
-\`\`\`
+```
 
 Then open the local address printed by Streamlit. Upload a CSV or XLSX file, choose the worksheet if needed, select only the questionnaire item columns, and set the review thresholds. The app reports the encoding it used for a CSV.
 
