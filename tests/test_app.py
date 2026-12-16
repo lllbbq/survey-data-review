@@ -12,6 +12,12 @@ import pandas as pd
 import pytest
 
 import app
+from survey_schema import (
+    CODEBOOK_COLUMNS,
+    make_codebook_findings,
+    make_scale_diagnostics,
+    parse_codebook,
+)
 
 
 @pytest.mark.parametrize(
@@ -245,4 +251,84 @@ def test_analysis_bundle_maps_unicode_and_runs_python_script(tmp_path) -> None:
             r_frequencies["variable"] == "v0001"
         ]
         assert pd.to_numeric(r_numeric_frequencies["value"]).tolist() == [4, 5]
+
+
+def test_bundle_includes_codebook_findings_and_scale_diagnostics() -> None:
+    data = pd.DataFrame(
+        {
+            "題目一": [1, 2, 3, 4],
+            "題目二": [4, 3, 2, 99],
+            "題目三": [4, 3, 2, 1],
+        }
+    )
+    codebook = parse_codebook(
+        pd.DataFrame(
+            [
+                {
+                    "variable": variable,
+                    "question_text": f"服務題目 {index}",
+                    "question_type": "numeric",
+                    "min_value": "1",
+                    "max_value": "4",
+                    "scale_name": "服務量表",
+                    "required": "true" if variable == "題目二" else "false",
+                    "missing_codes": "99" if variable == "題目二" else "",
+                    "reverse_scored": "true" if variable != "題目一" else "false",
+                }
+                for index, variable in enumerate(data.columns, start=1)
+            ],
+            columns=CODEBOOK_COLUMNS,
+        ).to_csv(index=False).encode("utf-8-sig"),
+        list(data.columns),
+    )
+    findings = make_codebook_findings(data, codebook)
+    scales, items = make_scale_diagnostics(data, codebook, list(data.columns))
+    review = app.make_review_report(
+        data,
+        list(data.columns),
+        None,
+        100,
+        3,
+        codebook_findings=findings,
+    )
+    package = app.make_analysis_bundle(
+        data,
+        list(data.columns),
+        review_report=review,
+        review_settings={"codebook_enabled": True, "automatic_exclusions": False},
+        codebook=codebook,
+        codebook_findings=findings,
+        scale_summary=scales,
+        item_diagnostics=items,
+    )
+
+    with zipfile.ZipFile(io.BytesIO(package)) as zipped:
+        assert {
+            "questionnaire_codebook.csv",
+            "codebook_findings.csv",
+            "scale_reliability.csv",
+            "scale_item_diagnostics.csv",
+        } <= set(zipped.namelist())
+        finding_text = zipped.read("codebook_findings.csv").decode("utf-8-sig")
+        assert "題目二" in finding_text
+        assert "99" not in finding_text
+        exported_source = pd.read_csv(
+            io.BytesIO(zipped.read("analysis_data.csv")),
+            encoding="utf-8-sig",
+        )
+        assert exported_source["v0002"].iloc[-1] == 99
+        descriptive = pd.read_csv(
+            io.BytesIO(zipped.read("descriptive_summary.csv")),
+            encoding="utf-8-sig",
+        )
+        question_two = descriptive.loc[
+            descriptive["題目欄位"] == "題目二"
+        ].iloc[0]
+        assert question_two["缺失"] == 1
+        scale_text = zipped.read("scale_reliability.csv").decode("utf-8-sig")
+        assert "服務量表" in scale_text
+        report_html = zipped.read("survey_data_report.html").decode("utf-8")
+        assert "Cronbach's alpha" in report_html
+        assert "題目字典檢查明細" in report_html
+
 
