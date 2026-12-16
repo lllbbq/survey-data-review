@@ -1,62 +1,76 @@
 # Survey Data Review
 
-A small, local-first review aid for survey researchers. It flags response rows that may deserve a closer look; it does not decide whether a response is valid or remove data.
+A local-first review aid for survey researchers. It summarizes questionnaire responses and flags records for human review without deciding validity or removing data. The project remains an early prototype; its checks are descriptive heuristics, not a validated questionnaire-quality instrument.
 
-**Status:** early prototype. The checks are descriptive heuristics and have not been validated as a questionnaire-quality instrument.
+## Input from online survey platforms
 
-## What it can flag
+The app is designed for raw response tables exported by common survey platforms such as Wenjuanxing (Questionnaire Star), Google Forms, and other services. Their help pages describe raw-response exports in Excel/SPSS formats for [Wenjuanxing](https://www.wjx.cn/help/help.aspx?helpid=47), CSV/Google Sheets for [Google Forms](https://support.google.com/docs/answer/139706?hl=en), and XLS/CSV/SPSS for [SurveyMonkey](https://help.surveymonkey.com/en/surveymonkey/analyze/exports/). This app reads those common export formats; it is not connected to platform APIs and does not require a platform-specific account.
 
-- A row whose missing-answer percentage reaches a threshold you choose
-- A response pattern with the same answer across enough selected items
-- Exact duplicate answers across all selected items, among complete rows
-- Repeated respondent IDs, when you select an ID column
+Supported file types:
 
-Whitespace-only cells are treated as missing. CSV files are tried as UTF-8, CP949, and EUC-KR, which covers common exports in English and Korean workflows. The downloadable report includes the input row position, review reasons, missing percentage, and answered/missing item counts. It never includes the original answers or copies the source file.
+- Text tables: CSV, TSV, and delimited TXT
+- Spreadsheets: XLSX, XLSM, XLS, XLSB, and ODS
+- Statistical files: SPSS SAV, ZSAV, and POR; Stata DTA; SAS7BDAT and XPT
+- JSON records and JSON Lines
 
-## What the review shows
+Text files support automatic detection and manual selection of UTF-8, UTF-8 with BOM, UTF-16, CP949, EUC-KR, GB18030, Big5, Shift-JIS, Windows-1252, and Latin-1. Delimiters can also be selected manually. Automatic encoding detection is best-effort; confirm that headers and answers display correctly.
 
-The app summarizes each selected item column with answered and missing counts, missing percentage, number of distinct non-missing answers, and the share of the most common answer. These are descriptive summaries, not automatic quality judgments.
+Online services vary in preamble rows, header rows, multiple-selection encoding, and export settings. Choose the row that contains the field names when the first row is not the header. The app does not guess whether a comma-separated or multi-column response represents a multiple-choice item, and it does not automatically recode text answers. Password-protected files, highly nested JSON, vendor-specific binary formats, and every service-specific export cannot be guaranteed. When needed, save the responses as a UTF-8 CSV or Excel workbook first.
 
-A separate JSON settings file records selected column names, chosen thresholds, input format, and aggregate row counts. It contains no response values or respondent ID values.
+Statistical formats use [pyreadstat](https://github.com/Roche/pyreadstat), which reads common SPSS, Stata, and SAS files and their variable labels. Excel formats use matching pandas engines.
 
-You can download a synthetic CSV from the app or use [sample_survey.csv](sample_survey.csv) to try the review flags. The sample contains fictional data only.
+## Review and report
 
-## Run locally
+- Flag rows whose missing-answer percentage reaches a chosen threshold
+- Flag rows with the same answer across enough selected items (when at least three items are selected)
+- Flag exact duplicate answers among complete rows
+- Flag repeated respondent IDs when an ID column is selected
+- Summarize answered and missing counts, unique answers, and the most-common-answer share for each item
+- Download review flags and repeatable JSON settings
 
-Use Python 3.10 or newer. From this folder, install the dependencies and start the app:
+The analysis ZIP also includes a standalone HTML data report, a variable profile, response frequencies, and the human-review flag list. Numeric items receive descriptive statistics (mean, standard deviation, median, minimum, maximum); low-cardinality numeric items and text items also receive response/category counts. The report is descriptive and reproducible; it does not choose a hypothesis, fit a regression/SEM model, assess validity, or make exclusions.
 
-```bash
+Whitespace-only cells count as missing. Flags are prompts for human review: straightlining may be valid, matching answers do not prove duplicate respondents, and missingness thresholds have no universal interpretation.
+
+## R, Python, SPSS, AMOS, and MATLAB outputs
+
+Select the questionnaire columns and download a ZIP containing:
+
+- **analysis_data.csv**: all selected item responses in UTF-8, under safe ASCII names such as v0001 and v0002
+- **analysis_data_amos.csv**: numeric columns only, for importing as observed data in AMOS
+- **variable_dictionary.csv**: maps safe names to original Unicode names and any statistical-file variable labels
+- **analysis_schema.json**: column types and export settings, without response values
+- Runnable descriptive-analysis scripts for Python, R, SPSS, and MATLAB
+- The HTML report and CSV summaries
+
+The same all-items CSV can be imported by R, Python, SPSS, and MATLAB. The AMOS CSV contains only columns already stored as numeric in the source; textual answers are not silently recoded. If your items are text labels such as “Agree” or “Strongly agree,” define and verify the numeric coding before using them in AMOS. AMOS model structure, measurement paths, estimator, and identification assumptions must be set by the researcher.
+
+Python, R, and MATLAB scripts save descriptive-summary and category-frequency CSV files. SPSS syntax imports the all-items CSV, displays numeric descriptives and text frequencies, and saves an SPSS data file. Run scripts from the extracted folder. For SPSS, set its working directory to that folder before running the syntax. R can run with Rscript or from RStudio.
+
+The ZIP contains the selected item responses. The ID field chosen in the review interface is excluded. Treat the ZIP as sensitive participant data. Check reverse coding, scale measurement, weighting, complex sampling, and the study's missing-data plan before interpreting results. The scripts do not calculate reliability or validity and do not exclude responses.
+
+## Run the app locally
+
+Use Python 3.10 or newer:
+
+~~~bash
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
-```
+~~~
 
-Then open the local address printed by Streamlit. Upload a CSV or XLSX file, choose the worksheet if needed, select only the questionnaire item columns, and set the review thresholds. The app reports the encoding it used for a CSV.
+Open the local address printed by Streamlit, upload an export, select its worksheet/header row and item columns, then review the profile and flags. A synthetic CSV is available in the app.
 
 ## Privacy
 
-The app contains no feature that sends uploaded rows to an API or saves the source file to disk. Run it on your own computer for sensitive research data. Installing dependencies requires an internet connection. Do not deploy this app to a public hosting service or upload identifiable participant data unless you have reviewed that service and your institution's data-handling requirements.
+The app processes uploaded files in memory and does not send rows to an API or save the uploaded source file to disk. The downloadable analysis ZIP intentionally includes selected response values. Run locally for sensitive data, and protect downloaded packages at the same level as the source data. Installing dependencies requires internet access.
 
-Remove direct identifiers before analysis when they are not needed. Row positions refer to the input file's data rows, assuming the first row contains column names. The downloadable JSON contains selected column names, but no row-level answers or ID values.
+## Research and format references
 
-## Important limitations
-
-- A flag is a prompt for human review, not an exclusion rule.
-- Straightlining can be a valid response pattern.
-- Matching answers do not prove that two records came from the same person.
-- Missingness thresholds are user-selected and have no universal interpretation.
-- The most common answer share is descriptive and should be interpreted with the questionnaire and response scale.
-- This prototype does not assess reliability, validity, careless responding, or research ethics compliance.
-- Review the flagged cases alongside the questionnaire, collection process, preregistered rules, and analysis plan. Record any exclusion decision and its rationale separately.
-
-## Project decisions still open
-
-- Add examples and method-specific guidance with review from survey-methods researchers.
-- Build a public track record through transparent maintenance and real user feedback.
+The review workflow takes inspiration from [IPA DataSure](https://data.poverty-action.org/data-quality/datasure/) and [UK Data Service QAMyData](https://ukdataservice.ac.uk/about/research-and-development/past-projects/qamydata/) for configurable summaries, and [SEMReadyR](https://github.com/jooyawong/data-cleaning-screening-r) for keeping screening decisions visible to the researcher. Format references include [pyreadstat](https://github.com/Roche/pyreadstat), R's [haven](https://haven.tidyverse.org/), [IBM SPSS GET DATA](https://www.ibm.com/docs/en/spss-statistics/30.0.0?topic=reference-get-data), and [MATLAB readtable](https://www.mathworks.com/help/matlab/ref/readtable.html).
 
 ## License
 
 MIT License. See [LICENSE](LICENSE).
 
-## Language
-
 [繁體中文說明](README.zh-TW.md)
+
