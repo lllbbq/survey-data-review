@@ -1,58 +1,74 @@
 # Survey Data Review（問卷資料複核）
 
-給問卷研究者使用的本機初步檢視工具。它會標記可能值得仔細查看的資料列，不會替研究者判定答卷有效與否，也不會刪除資料。
+給問卷研究者使用的本機資料檢視工具。它會摘要問卷作答並標記值得人工複核的資料列，不替研究者判定答卷效度，也不會自動刪除資料。專案仍是早期原型；目前檢查是描述性線索，並非經驗證的問卷品質量表。
 
-**狀態：**早期原型。這些檢查是描述性線索，尚未經驗證可作為問卷品質量表。
+## 匯入線上問卷平台的原始資料
 
-## 可標記的情況
+本工具以問卷星、Google Forms 等主流線上問卷服務匯出的原始作答表格為目標。其說明頁列有問卷星的 Excel／SPSS 原始答卷匯出、[Google Forms 的 CSV／試算表匯出](https://support.google.com/docs/answer/139706?hl=zh-Hant)，以及 [SurveyMonkey 的 XLS／CSV／SPSS 匯出](https://help.surveymonkey.com/en/surveymonkey/analyze/exports/)。本工具讀取這些常見格式，不會連接問卷平台 API，也不需要平台帳號。
 
-- 某列的未回答比例達到你設定的門檻
-- 足夠多的題目都出現相同答案
-- 所選題目欄位的完整答案完全重複
-- 你選定的受試者 ID 重複
+支援的檔案類型：
 
-只含空白的儲存格會視為未回答。CSV 會依序嘗試 UTF-8、CP949 與 EUC-KR，涵蓋常見的英文與韓文匯出格式。下載報告會列出原始資料列位置、複核原因、缺失比例、未回答題數及已回答題數，不會包含原始答案。
+- 文字表格：CSV、TSV、分隔符號 TXT
+- 試算表：XLSX、XLSM、XLS、XLSB、ODS
+- 統計軟體檔：SPSS SAV、ZSAV、POR；Stata DTA；SAS7BDAT、XPT
+- JSON 記錄與 JSON Lines
 
-## 複核畫面與下載內容
+文字檔可自動偵測或手動指定 UTF-8、UTF-8 BOM、UTF-16、CP949、EUC-KR、GB18030、Big5、Shift-JIS、Windows-1252、Latin-1，也可手動指定欄位分隔符號、小數點與千分位符號。像 01、02 這類前導零代碼會保留為文字，避免值被改動。自動編碼偵測可能有誤，請確認欄名和作答顯示正常。
 
-應用程式會摘要每個所選題目欄位的已回答數、缺失數、缺失比例、不同非缺失答案數，以及最常見答案比例。這些是描述性統計，不是自動品質判斷。
+不同網站可能在表頭前加入說明列、使用不同欄名列、多選題的呈現方式也不同。若第一列不是欄名，可指定真正包含欄位名稱的列。本工具不會猜測以逗號或多欄呈現的答案是否為多選，也不會默默把文字答案重新編碼。密碼保護檔、複雜巢狀 JSON、廠商專屬二進位格式及各服務特殊設定無法保證支援；需要時請先另存為 UTF-8 CSV 或 Excel。
 
-另可下載 JSON 設定檔，記錄所選欄位名稱、門檻、輸入格式及彙總列數；不含作答值或受試者 ID 值。
+統計格式透過 [pyreadstat](https://github.com/Roche/pyreadstat) 讀取常見 SPSS、Stata、SAS 檔案及變數標籤；試算表使用對應的 pandas 引擎。
 
-你可以下載應用程式提供的合成 CSV，或使用 [sample_survey.csv](sample_survey.csv) 試用；範例只含虛構資料。
+## 複核與完整資料報告
 
-## 在自己的電腦執行
+- 標記未回答比例達到自訂門檻的資料列
+- 至少選 3 題時，標記已答題目都出現相同答案的資料列
+- 標記完整題目答案完全重複的資料列
+- 選擇受試者 ID 欄後，標記重複 ID
+- 摘要各題已回答數、缺失數、不同答案數與最常見答案比例
+- 下載複核清單與可重現的 JSON 設定
 
-需要 Python 3.10 或更新版本。在此資料夾安裝依賴套件並啟動：
+分析 ZIP 另含可獨立開啟的 HTML 資料報告、題目欄位概況、答案次數表及人工複核清單。數值題目會計算平均數、標準差、中位數、最小值和最大值；低類別數值題目及文字題目也會列出答案次數。這是可重現的描述性報告；工具不會猜測假設、執行迴歸或 SEM 模型、判定效度或排除個案。
 
-```bash
+只有空白字元的儲存格會視為缺失。標記只是人工複核提示：相同作答可能合理，答案相同也不能證明受試者重複，缺失門檻沒有通用解讀方式。
+
+## R、Python、SPSS、AMOS、MATLAB 輸出
+
+選取問卷題目後，可下載一個 ZIP，內含：
+
+- **analysis_data.csv**：所有選定題目的逐筆作答，欄位轉為安全英數名稱（例如 v0001、v0002）
+- **analysis_data_amos.csv**：僅保留原始資料中已是數值的欄位，可匯入 AMOS 作為觀察資料
+- **variable_dictionary.csv**：對照安全欄名、原始多語欄名及統計檔案中的變數標籤
+- **analysis_schema.json**：欄位型態和匯出設定，不含作答值
+- Python、R、SPSS、MATLAB 描述統計腳本
+- HTML 報告與 CSV 摘要表
+
+analysis_data.csv 可匯入 R、Python、SPSS、MATLAB。AMOS CSV 僅含原始資料中已存為數值的欄位，不會把文字答案自行轉碼。若題目答案是「同意」、「非常同意」等文字，請先決定並核對數值編碼，再匯入 AMOS。AMOS 的模型結構、測量路徑、估計方法和識別假設必須由研究者設定。
+
+Python、R、MATLAB 腳本會輸出描述統計與類別次數 CSV。SPSS 語法會匯入完整題目 CSV、顯示數值描述統計及文字類別次數，並另存 SPSS 資料檔。解壓後使用各自軟體執行；執行 SPSS 語法前，請先把工作目錄設為解壓資料夾。R 可透過 Rscript 或 RStudio 執行。
+
+ZIP 會包含所選題目的逐筆答案，但會排除複核介面選定的 ID 欄。請依原始受試者資料的保護標準保存和分享。分析前請確認反向題、量尺型態、權重、複雜抽樣和缺失值計畫。腳本不計算信度或效度，也不會自動排除個案。
+
+## 在自己的電腦執行應用程式
+
+需要 Python 3.10 或更新版本：
+
+~~~bash
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
-```
+~~~
 
-接著開啟 Streamlit 顯示的本機網址。上傳 CSV 或 XLSX 檔，必要時選擇工作表，只選問卷題目欄位，再設定複核門檻。載入 CSV 後，應用程式會顯示採用的檔案編碼。
+開啟 Streamlit 顯示的本機網址，上傳問卷平台匯出檔，選擇工作表、欄名列和題目欄位，再查看概況與複核標記。應用程式內提供合成 CSV 範例。
 
 ## 隱私
 
-此應用沒有將作答資料傳給 API 或把原始檔存到磁碟的功能。處理敏感研究資料時，請在自己的電腦執行。安裝依賴套件需要網路。除非你已檢查服務的資料處理方式及所屬機構要求，請勿把此應用部署到公開主機，也不要上傳可識別受試者身分的資料。
+應用程式在記憶體處理上傳檔，不會把作答資料傳給 API，也不會將原始上傳檔存到磁碟。下載的分析 ZIP 會刻意包含所選題目的作答值。處理敏感資料時請在自己的電腦執行，並依原始資料的保護方式保存下載套件。安裝依賴套件需要網路。
 
-若分析不需要直接識別資訊，請先移除。列位置以第一列為欄位名稱為前提，對應輸入檔中的資料列。下載的 JSON 會包含所選欄位名稱，但不含逐列作答或 ID 值。
+## 研究與格式參考
 
-## 重要限制
-
-- 標記只是人工複核提示，不是排除規則。
-- 相同答案可能是有效作答模式。
-- 答案相同不能單獨證明兩筆資料來自同一人。
-- 缺失比例門檻由使用者設定，沒有通用解讀方式。
-- 最常見答案比例只是描述統計；應依問卷與量尺解讀。
-- 本原型不評估信度、效度、草率作答或研究倫理合規性。
-- 請搭配問卷內容、資料蒐集流程、預先登錄規則與分析計畫複核；任何排除決策及理由都應另行記錄。
-
-## 尚待決定
-
-- 邀請問卷方法研究者檢視案例與方法指引。
-- 透過透明維護和真實使用者回饋，逐步建立公開使用紀錄。
+複核流程參考 [IPA DataSure](https://data.poverty-action.org/data-quality/datasure/) 與 [UK Data Service QAMyData](https://ukdataservice.ac.uk/about/research-and-development/past-projects/qamydata/) 的可設定摘要，也參考 [SEMReadyR](https://github.com/jooyawong/data-cleaning-screening-r) 保留研究者判斷的做法。格式參考：[pyreadstat](https://github.com/Roche/pyreadstat)、R 的 [haven](https://haven.tidyverse.org/)、[IBM SPSS GET DATA](https://www.ibm.com/docs/en/spss-statistics/30.0.0?topic=reference-get-data) 及 [MATLAB readtable](https://www.mathworks.com/help/matlab/ref/readtable.html)。
 
 ## 授權
 
 MIT 授權，詳見 [LICENSE](LICENSE)。
+
