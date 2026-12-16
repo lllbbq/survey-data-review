@@ -12,6 +12,13 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 from charset_normalizer import from_bytes
+from survey_schema import (
+    CODEBOOK_TEMPLATE,
+    apply_codebook_missing_codes,
+    make_codebook_findings,
+    make_scale_diagnostics,
+    parse_codebook,
+)
 
 SAMPLE_CSV = """respondent_id,q1,q2,q3,q4,q5
 S001,5,4,5,4,5
@@ -297,6 +304,7 @@ def make_review_report(
     missing_threshold: int,
     minimum_answered_for_straightline: int,
     header_row: int = 1,
+    codebook_findings: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Return row positions and review reasons only; never include source answers."""
     items = data.loc[:, item_columns].reset_index(drop=True)
@@ -328,6 +336,12 @@ def make_review_report(
         duplicate_id.loc[has_id] = normalized_id.loc[has_id].duplicated(keep=False)
 
     rows: list[dict[str, object]] = []
+    codebook_reasons: dict[int, list[str]] = {}
+    if codebook_findings is not None and not codebook_findings.empty:
+        for _, finding in codebook_findings.iterrows():
+            row_number = int(finding["資料列位置"])
+            description = f"{finding['題目欄位']}（{finding['檢查項目']}）"
+            codebook_reasons.setdefault(row_number, []).append(description)
     for position in range(len(items)):
         flags: list[str] = []
         if missing_count.iloc[position] > 0 and missing_percent.iloc[position] >= missing_threshold:
@@ -338,10 +352,13 @@ def make_review_report(
             flags.append("完整題目答案與其他列完全相同")
         if duplicate_id.iloc[position]:
             flags.append("受試者 ID 重複")
+        row_number = position + header_row + 1
+        if row_number in codebook_reasons:
+            flags.append("題目規格待複核：" + "、".join(codebook_reasons[row_number]))
         if flags:
             rows.append(
                 {
-                    "資料列位置": position + header_row + 1,
+                    "資料列位置": row_number,
                     "待人工複核原因": "；".join(flags),
                     "缺失比例 (%)": round(float(missing_percent.iloc[position]), 1),
                     "未回答題數": int(missing_count.iloc[position]),
@@ -482,6 +499,10 @@ def make_html_report(
     frequencies: pd.DataFrame,
     review_report: pd.DataFrame,
     settings: dict[str, object],
+    codebook_findings: pd.DataFrame | None = None,
+    scale_summary: pd.DataFrame | None = None,
+    item_diagnostics: pd.DataFrame | None = None,
+    codebook: pd.DataFrame | None = None,
 ) -> bytes:
     """Render a portable HTML report without embedding individual response rows."""
     def render_table(frame: pd.DataFrame) -> str:
@@ -493,6 +514,26 @@ def make_html_report(
         render_table(review_report)
         if not review_report.empty
         else "<p>依目前設定，沒有資料列觸發複核標記。</p>"
+    )
+    codebook_findings_section = (
+        render_table(codebook_findings)
+        if codebook_findings is not None and not codebook_findings.empty
+        else "<p>沒有題目字典規則觸發複核；未套用的欄位不在此檢查範圍。</p>"
+    )
+    scale_section = (
+        render_table(scale_summary)
+        if scale_summary is not None and not scale_summary.empty
+        else "<p>未提供至少兩題的數值量表設定。</p>"
+    )
+    item_section = (
+        render_table(item_diagnostics)
+        if item_diagnostics is not None and not item_diagnostics.empty
+        else "<p>沒有可計算的量表題目診斷。</p>"
+    )
+    codebook_spec_section = (
+        render_table(codebook)
+        if codebook is not None and not codebook.empty
+        else "<p>本次分析未套用題目字典。</p>"
     )
     settings_text = html.escape(json.dumps(settings, ensure_ascii=False, indent=2))
     title = html.escape(Path(input_name).name)
@@ -528,6 +569,15 @@ pre {{ white-space: pre-wrap; background: #f4f6f8; padding: 1rem; }}
 {render_table(frequencies)}
 <h2>待人工複核清單</h2>
 {flags_section}
+<h2>題目字典檢查明細</h2>
+{codebook_findings_section}
+<h2>本次題目字典設定</h2>
+{codebook_spec_section}
+<h2>量表信度摘要</h2>
+<p>Cronbach's alpha 僅為描述性診斷，受題數、樣本與量尺設定影響；沒有通用門檻可單獨判定量表品質。</p>
+{scale_section}
+<h2>量表題目診斷</h2>
+{item_section}
 <h2>重現設定</h2>
 <pre>{settings_text}</pre>
 <h2>判讀提醒</h2>
@@ -763,6 +813,10 @@ def make_analysis_bundle(
     review_report: pd.DataFrame | None = None,
     input_name: str = "Survey data",
     review_settings: dict[str, object] | None = None,
+    codebook: pd.DataFrame | None = None,
+    codebook_findings: pd.DataFrame | None = None,
+    scale_summary: pd.DataFrame | None = None,
+    item_diagnostics: pd.DataFrame | None = None,
 ) -> bytes:
     """Create per-software CSVs, a full descriptive report, and runnable scripts."""
     metadata_labels = metadata_labels or {}
@@ -820,11 +874,12 @@ def make_analysis_bundle(
         else b""
     )
     dictionary = pd.DataFrame(dictionary_rows).to_csv(index=False).encode("utf-8-sig")
-    profile = make_variable_profile(data, item_columns)
-    descriptive, frequencies = make_descriptive_tables(data, item_columns)
+    summary_data = apply_codebook_missing_codes(data, codebook)
+    profile = make_variable_profile(summary_data, item_columns)
+    descriptive, frequencies = make_descriptive_tables(summary_data, item_columns)
     flags = review_report if review_report is not None else pd.DataFrame()
     settings = review_settings or {
-        "schema_version": 2,
+        "schema_version": 3,
         "row_count": int(len(data)),
         "item_columns": [str(column) for column in item_columns],
         "automatic_exclusions": False,
@@ -837,9 +892,13 @@ def make_analysis_bundle(
         frequencies,
         flags,
         settings,
+        codebook_findings,
+        scale_summary,
+        item_diagnostics,
+        codebook,
     )
     schema = {
-        "schema_version": 2,
+        "schema_version": 3,
         "encoding": "UTF-8 with BOM",
         "data_file": "analysis_data.csv",
         "AMOS_data_file": "analysis_data_AMOS.csv",
@@ -852,6 +911,10 @@ def make_analysis_bundle(
             aliases[position] for position in amos_positions
         ],
         "scope": "Selected questionnaire columns only; no automatic exclusions.",
+        "codebook_variable_count": int(len(codebook)) if codebook is not None else 0,
+        "configured_scale_count": int(
+            codebook["scale_name"].astype(str).str.strip().replace("", pd.NA).dropna().nunique()
+        ) if codebook is not None and not codebook.empty else 0,
     }
     schema_bytes = json.dumps(schema, ensure_ascii=False, indent=2).encode("utf-8")
     spss_frequency_block = (
@@ -908,6 +971,9 @@ Files:
 - survey_data_report.html: full descriptive report; open in a browser or print to PDF.
 - variable_profile.csv, descriptive_summary.csv, categorical_frequencies.csv: report tables.
 - review_flags.csv and review_settings.json: review findings and reproducibility settings.
+- questionnaire_codebook.csv: supplied question definitions, when provided.
+- codebook_findings.csv: row locations and rule names only; no answer values.
+- scale_reliability.csv and scale_item_diagnostics.csv: mapped-scale diagnostics, when available.
 - analysis_python.py: descriptive summaries and categorical frequencies.
 - analysis_R.R: descriptive summaries and categorical frequencies.
 - analysis_spss.sps: imports the CSV, runs descriptives/frequencies, and saves a SAV copy.
@@ -937,6 +1003,24 @@ software names are ASCII to improve cross-platform compatibility.
         "descriptive_summary.csv": descriptive.to_csv(index=False).encode("utf-8-sig"),
         "categorical_frequencies.csv": frequencies.to_csv(index=False).encode("utf-8-sig"),
         "review_flags.csv": flags.to_csv(index=False).encode("utf-8-sig"),
+        "questionnaire_codebook.csv": (
+            codebook.to_csv(index=False).encode("utf-8-sig")
+            if codebook is not None else CODEBOOK_TEMPLATE
+        ),
+        "codebook_findings.csv": (
+            codebook_findings.to_csv(index=False).encode("utf-8-sig")
+            if codebook_findings is not None
+            else pd.DataFrame(columns=["資料列位置", "題目欄位", "檢查項目", "待複核原因"])
+            .to_csv(index=False).encode("utf-8-sig")
+        ),
+        "scale_reliability.csv": (
+            scale_summary.to_csv(index=False).encode("utf-8-sig")
+            if scale_summary is not None else b""
+        ),
+        "scale_item_diagnostics.csv": (
+            item_diagnostics.to_csv(index=False).encode("utf-8-sig")
+            if item_diagnostics is not None else b""
+        ),
         "review_settings.json": json.dumps(
             settings, ensure_ascii=False, indent=2
         ).encode("utf-8"),
@@ -970,6 +1054,13 @@ def main() -> None:
         file_name="sample_survey.csv",
         mime="text/csv",
         help="僅含虛構作答，可用來試用各種複核標記。",
+    )
+    st.download_button(
+        "下載題目字典範本（CSV）",
+        data=CODEBOOK_TEMPLATE,
+        file_name="survey-codebook-template.csv",
+        mime="text/csv",
+        help="可定義必答欄位、選項、有效範圍、缺失代碼和量表反向題。",
     )
     uploaded = st.file_uploader(
         "選擇問卷資料檔",
@@ -1084,6 +1175,16 @@ def main() -> None:
             options=item_options,
             help="只會匯出你選定的題目欄位；受試者 ID 欄不會放進分析套件。",
         )
+        codebook_upload = st.file_uploader(
+            "題目字典（選填，CSV）",
+            type=["csv"],
+            key="survey-codebook-upload",
+            help=(
+                "使用範本中的英文欄名；選項與缺失代碼用 | 分隔。"
+                "多選題請填 multi_select_separator；日期可填 date_format。"
+                "字典缺失碼會套用於報告，匯出 CSV 保留原始值；不會自動排除答案。"
+            ),
+        )
         missing_threshold = st.slider(
             "缺失比例標記門檻（%）", min_value=1, max_value=100, value=20
         )
@@ -1103,18 +1204,59 @@ def main() -> None:
     if not item_columns:
         st.info("請在左側選擇至少一個題目欄位，以查看概況或產生分析套件。")
         st.stop()
+    codebook: pd.DataFrame | None = None
+    if codebook_upload is not None:
+        try:
+            codebook = parse_codebook(codebook_upload.getvalue(), list(frame.columns))
+        except ValueError as exc:
+            st.error(f"題目字典無法使用：{exc}")
+            st.stop()
+        mapped_selected = set(codebook["variable"].astype(str)) & set(
+            str(column) for column in item_columns
+        )
+        unmapped_selected = [
+            str(column) for column in item_columns
+            if str(column) not in mapped_selected
+        ]
+        st.success(f"已讀取 {len(codebook):,} 個題目／欄位規格。")
+        if unmapped_selected:
+            st.caption(
+                f"{len(unmapped_selected):,} 個已選題目未寫入字典，因此不會執行題目規格檢查或量表診斷。"
+            )
     if len(item_columns) < 3:
         st.caption("少於 3 題時不執行相同作答模式標記；其他複核與分析功能仍可使用。")
 
+    codebook_findings = (
+        make_codebook_findings(frame, codebook, int(header_row))
+        if codebook is not None
+        else pd.DataFrame(
+            columns=["資料列位置", "題目欄位", "檢查項目", "待複核原因"]
+        )
+    )
+    scale_summary, item_diagnostics = (
+        make_scale_diagnostics(frame, codebook, item_columns)
+        if codebook is not None
+        else (
+            pd.DataFrame(columns=["量表", "題目數", "完整作答數", "Cronbach's alpha"]),
+            pd.DataFrame(
+                columns=[
+                    "量表", "題目欄位", "反向計分",
+                    "修正題目－總分相關", "刪除此題後 alpha",
+                ]
+            ),
+        )
+    )
+    analysis_frame = apply_codebook_missing_codes(frame, codebook)
     report = make_review_report(
-        data=frame,
+        data=analysis_frame,
         item_columns=item_columns,
         id_column=id_column,
         missing_threshold=missing_threshold,
         minimum_answered_for_straightline=minimum_answered,
         header_row=int(header_row),
+        codebook_findings=codebook_findings,
     )
-    profile = make_variable_profile(frame, item_columns)
+    profile = make_variable_profile(analysis_frame, item_columns)
     first_metric, second_metric, third_metric = st.columns(3)
     first_metric.metric("資料列", f"{len(frame):,}")
     second_metric.metric("標記待複核", f"{len(report):,}")
@@ -1139,8 +1281,36 @@ def main() -> None:
             mime="text/csv",
         )
 
+    st.subheader("題目字典規則明細")
+    st.caption(
+        "明細只列原始檔資料列位置、欄位與規則，不複製受訪者答案；請回到原始檔人工核對。"
+    )
+    if codebook is None:
+        st.info("上傳題目字典後，可檢查必答設定、允許選項及數值範圍。")
+    elif codebook_findings.empty:
+        st.success("目前沒有題目字典規則觸發標記；這只代表符合已設定規則。")
+    else:
+        st.dataframe(codebook_findings, use_container_width=True, hide_index=True)
+        st.download_button(
+            "下載題目規格複核明細（CSV）",
+            data=codebook_findings.to_csv(index=False).encode("utf-8-sig"),
+            file_name="survey-codebook-findings.csv",
+            mime="text/csv",
+        )
+
+    st.subheader("量表信度摘要")
+    st.caption(
+        "只有明確設定相同量表名稱的數值題目才會計算；反向題依字典範圍反向計分。"
+        "Cronbach's alpha 和題目相關是描述性診斷，需配合研究設計解讀。"
+    )
+    if scale_summary.empty:
+        st.info("填寫至少兩個數值題目的 scale_name 後，這裡會顯示量表摘要。")
+    else:
+        st.dataframe(scale_summary, use_container_width=True, hide_index=True)
+        st.dataframe(item_diagnostics, use_container_width=True, hide_index=True)
+
     settings = {
-        "schema_version": 2,
+        "schema_version": 3,
         "input_format": extension.lstrip("."),
         "worksheet": sheet_name,
         "header_row": int(header_row),
@@ -1153,6 +1323,10 @@ def main() -> None:
         "missing_threshold_percent": int(missing_threshold),
         "minimum_answered_for_same_answer_pattern": int(minimum_answered),
         "flagged_row_count": int(len(report)),
+        "codebook_enabled": codebook is not None,
+        "codebook_variable_count": int(len(codebook)) if codebook is not None else 0,
+        "codebook_findings_count": int(len(codebook_findings)),
+        "configured_scale_count": int(len(scale_summary)),
         "automatic_exclusions": False,
     }
     st.download_button(
@@ -1163,9 +1337,19 @@ def main() -> None:
         help="設定檔含欄位名稱與門檻，不含作答內容或受試者 ID 值。",
     )
 
-    descriptive, frequencies = make_descriptive_tables(frame, item_columns)
+    descriptive, frequencies = make_descriptive_tables(analysis_frame, item_columns)
     report_html = make_html_report(
-        uploaded.name, frame, profile, descriptive, frequencies, report, settings
+        uploaded.name,
+        frame,
+        profile,
+        descriptive,
+        frequencies,
+        report,
+        settings,
+        codebook_findings,
+        scale_summary,
+        item_diagnostics,
+        codebook,
     )
     st.subheader("完整描述報告")
     st.caption("報告可離線開啟或列印成 PDF；包含缺失概況、描述統計、類別次數、複核清單與設定。")
@@ -1191,6 +1375,10 @@ def main() -> None:
         review_report=report,
         input_name=uploaded.name,
         review_settings=settings,
+        codebook=codebook,
+        codebook_findings=codebook_findings,
+        scale_summary=scale_summary,
+        item_diagnostics=item_diagnostics,
     )
     consent = st.checkbox("我已確認下載套件會包含所選題目的逐筆作答")
     st.download_button(
@@ -1217,4 +1405,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
 

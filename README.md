@@ -32,10 +32,18 @@ Statistical formats use [pyreadstat](https://github.com/Roche/pyreadstat), which
 - Flag repeated respondent IDs when an ID column is selected
 - Summarize answered and missing counts, unique answers, and the most-common-answer share for each item
 - Download review flags and repeatable JSON settings
+- Upload a question codebook to check required fields, allowed options, missing-value codes, and numeric ranges
+- Group numeric items into named scales and explicitly mark reverse-scored items to calculate Cronbach's alpha and item diagnostics
 
 The analysis ZIP also includes a standalone HTML data report, a variable profile, response frequencies, and the human-review flag list. Numeric items receive descriptive statistics (mean, standard deviation, median, minimum, maximum); low-cardinality numeric items and text items also receive response/category counts. The report is descriptive and reproducible; it does not choose a hypothesis, fit a regression/SEM model, assess validity, or make exclusions.
 
 Whitespace-only cells count as missing. Flags are prompts for human review: straightlining may be valid, matching answers do not prove duplicate respondents, and missingness thresholds have no universal interpretation.
+
+### Optional question codebook
+
+Download the CSV template in the app and map each `variable` to an exact column name from the source file. Field keys stay in English so the same template works with multilingual question text. Use `|` between allowed values and missing-value codes. Declared missing codes count as missing in review summaries and scale diagnostics, while the software CSV preserves the original source value. For multi-select answers, set `multi_select_separator` to the separator used in the exported response. Date checks use `date_format` when supplied (for example, `%Y-%m-%d`). Numeric range checks use `min_value` and `max_value`; `required` accepts true/false, yes/no, 1/0, and 是/否. Invalid findings list source-row positions and rule names without copying participant answers.
+
+For scale diagnostics, assign the same `scale_name` to numeric items. For each reverse-scored item, set `reverse_scored` to true and provide its scale endpoints in `min_value` and `max_value`. The report calculates listwise-complete Cronbach's alpha, corrected item-total correlations, and alpha-if-item-deleted. These are descriptive statistics, not a pass/fail threshold or a validity assessment. No response is changed or removed.
 
 ## R, Python, SPSS, AMOS, and MATLAB outputs
 
@@ -46,13 +54,13 @@ Select the questionnaire columns and download a ZIP containing:
 - **variable_dictionary.csv**: maps safe names to original Unicode names and any statistical-file variable labels
 - **analysis_schema.json**: column types and export settings, without response values
 - Runnable descriptive-analysis scripts for Python, R, SPSS, and MATLAB
-- The HTML report and CSV summaries
+- The HTML report, CSV summaries, codebook rule findings, and scale diagnostics when configured
 
 The same all-items CSV can be imported by R, Python, SPSS, and MATLAB. The AMOS CSV contains only columns already stored as numeric in the source; textual answers are not silently recoded. If your items are text labels such as “Agree” or “Strongly agree,” define and verify the numeric coding before using them in AMOS. AMOS model structure, measurement paths, estimator, and identification assumptions must be set by the researcher.
 
 Python, R, and MATLAB scripts save descriptive-summary and category-frequency CSV files. SPSS syntax imports the all-items CSV, displays numeric descriptives and text frequencies, and saves an SPSS data file. Run scripts from the extracted folder. For SPSS, set its working directory to that folder before running the syntax. R can run with Rscript or from RStudio.
 
-The ZIP contains the selected item responses. The ID field chosen in the review interface is excluded. Treat the ZIP as sensitive participant data. Check reverse coding, scale measurement, weighting, complex sampling, and the study's missing-data plan before interpreting results. The scripts do not calculate reliability or validity and do not exclude responses.
+The ZIP contains the selected item responses. The ID field chosen in the review interface is excluded. Treat the ZIP as sensitive participant data. Check reverse coding, scale measurement, weighting, complex sampling, and the study's missing-data plan before interpreting results. Generated analysis scripts do not calculate reliability or validity and do not exclude responses.
 
 ## Run the app locally
 
@@ -64,6 +72,17 @@ python -m streamlit run app.py
 ~~~
 
 Open the local address printed by Streamlit, upload an export, select its worksheet/header row and item columns, then review the profile and flags. A synthetic CSV is available in the app.
+
+### Run the published container
+
+After a release is published, the container can be started with Docker:
+
+~~~bash
+docker pull ghcr.io/lllbbq/survey-data-review:latest
+docker run --rm -p 8501:8501 ghcr.io/lllbbq/survey-data-review:latest
+~~~
+
+Then open `http://localhost:8501`. Uploaded data is processed in the running container's memory; use local execution for sensitive files and do not expose the app to an untrusted network.
 
 ## Privacy
 
@@ -78,4 +97,5 @@ The review workflow takes inspiration from [IPA DataSure](https://data.poverty-a
 MIT License. See [LICENSE](LICENSE).
 
 [繁體中文說明](README.zh-TW.md)
+
 
