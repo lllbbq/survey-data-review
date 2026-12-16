@@ -1,7 +1,12 @@
 # Survey Data Review
 
-A local-first review aid for survey researchers. It summarizes questionnaire responses and flags records for human review without deciding validity or removing data. The project remains an early prototype; its checks are descriptive heuristics, not a validated questionnaire-quality instrument.
+Survey Data Review is a local-first tool for researchers who need to review raw questionnaire data before analysis. Import common exports from Wenjuanxing, Google Forms, SurveyMonkey, and similar services; inspect missing answers, repeated patterns, duplicate responses, and item distributions; then export a descriptive report and CSV files for R, Python, SPSS, AMOS, and MATLAB.
 
+**Workflow:** Import an export → choose ID and question columns → review findings → export the report and software files.
+
+The tool leaves screening decisions to the researcher: flags are prompts for review, answers are never automatically removed, and text responses are not silently recoded. A Unicode variable dictionary and saved settings make results easier to trace. When run locally, uploaded files are processed in memory on your computer.
+
+> **Project status:** Early prototype. The checks are descriptive heuristics, not a validated questionnaire-quality instrument.
 ## Input from online survey platforms
 
 The app is designed for raw response tables exported by common survey platforms such as Wenjuanxing (Questionnaire Star), Google Forms, and other services. Their help pages describe raw-response exports in Excel/SPSS formats for [Wenjuanxing](https://www.wjx.cn/help/help.aspx?helpid=47), CSV/Google Sheets for [Google Forms](https://support.google.com/docs/answer/139706?hl=en), and XLS/CSV/SPSS for [SurveyMonkey](https://help.surveymonkey.com/en/surveymonkey/analyze/exports/). This app reads those common export formats; it is not connected to platform APIs and does not require a platform-specific account.
