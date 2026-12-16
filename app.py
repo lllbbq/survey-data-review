@@ -1,18 +1,13 @@
 from __future__ import annotations
 
 import io
+import json
 import math
 
 import pandas as pd
 import streamlit as st
 
-
-st.set_page_config(
-    page_title="Survey Data Review",
-    page_icon="🧭",
-    layout="wide",
-)
-
+st.set_page_config(page_title="Survey Data Review", page_icon="🧭", layout="wide")
 
 SAMPLE_CSV = """respondent_id,q1,q2,q3,q4,q5
 S001,5,4,5,4,5
@@ -136,14 +131,55 @@ def make_review_report(
     )
 
 
+def make_variable_profile(
+    data: pd.DataFrame,
+    item_columns: list[str],
+) -> pd.DataFrame:
+    """Summarize selected item columns without exposing their answer values."""
+    items = data.loc[:, item_columns]
+    row_count = len(data)
+    rows: list[dict[str, object]] = []
+
+    for position, column in enumerate(item_columns):
+        values = items.iloc[:, position].dropna()
+        answer_count = len(values)
+        frequencies = values.value_counts(dropna=True)
+        most_common_share = (
+            float(frequencies.iloc[0] / answer_count * 100)
+            if answer_count
+            else 0.0
+        )
+        missing_count = row_count - answer_count
+        rows.append(
+            {
+                "題目欄位": column,
+                "已回答": answer_count,
+                "缺失": missing_count,
+                "缺失比例 (%)": round(missing_count / row_count * 100, 1),
+                "不同非缺失答案數": int(values.nunique(dropna=True)),
+                "最常見答案比例 (%)": round(most_common_share, 1),
+            }
+        )
+
+    return pd.DataFrame(
+        rows,
+        columns=[
+            "題目欄位",
+            "已回答",
+            "缺失",
+            "缺失比例 (%)",
+            "不同非缺失答案數",
+            "最常見答案比例 (%)",
+        ],
+    )
+
+
 st.title("Survey Data Review")
 st.caption("問卷資料的初步檢視工具：標記線索，保留研究者判斷。")
-
 st.info(
     "檔案只在執行中的應用記憶體內處理；本工具不會自動刪除資料或判定答卷無效。"
     "請把每個標記當作複核線索，並依你的研究計畫與方法作決定。"
 )
-
 st.download_button(
     "下載合成範例資料（CSV）",
     data=SAMPLE_CSV.encode("utf-8-sig"),
@@ -151,7 +187,6 @@ st.download_button(
     mime="text/csv",
     help="僅含虛構作答，可用來試用各種複核標記。",
 )
-
 uploaded = st.file_uploader(
     "選擇問卷資料檔",
     type=["csv", "xlsx"],
@@ -175,7 +210,6 @@ if uploaded is None:
 
 file_bytes = uploaded.getvalue()
 sheet_name: str | None = None
-
 if uploaded.name.lower().endswith(".xlsx"):
     try:
         workbook = pd.ExcelFile(io.BytesIO(file_bytes), engine="openpyxl")
@@ -207,7 +241,6 @@ with st.sidebar:
     id_choices = ["不檢查 ID", *list(frame.columns)]
     chosen_id = st.selectbox("受試者 ID 欄位（選填）", id_choices)
     id_column = None if chosen_id == "不檢查 ID" else chosen_id
-
     item_options = [column for column in frame.columns if column != id_column]
     item_columns = st.multiselect(
         "選擇要檢查的題目欄位",
@@ -241,11 +274,19 @@ report = make_review_report(
     missing_threshold=missing_threshold,
     minimum_answered_for_straightline=minimum_answered,
 )
+profile = make_variable_profile(frame, item_columns)
 
 first_metric, second_metric, third_metric = st.columns(3)
 first_metric.metric("資料列", f"{len(frame):,}")
 second_metric.metric("標記待複核", f"{len(report):,}")
 third_metric.metric("題目欄位", f"{len(item_columns):,}")
+
+st.subheader("題目欄位概況")
+st.caption(
+    "以下只顯示彙總數字，不顯示作答內容。最常見答案比例是描述性統計，"
+    "不代表該題或答卷有問題。"
+)
+st.dataframe(profile, use_container_width=True, hide_index=True)
 
 st.subheader("待人工複核清單")
 st.caption("列位置以第一列為欄位名稱計算；報告只列位置與原因，不含作答內容。")
@@ -261,6 +302,27 @@ else:
         mime="text/csv",
     )
 
+settings = {
+    "schema_version": 1,
+    "input_format": "xlsx" if uploaded.name.lower().endswith(".xlsx") else "csv",
+    "worksheet": sheet_name,
+    "row_count": int(len(frame)),
+    "item_columns": item_columns,
+    "id_column": id_column,
+    "missing_threshold_percent": int(missing_threshold),
+    "minimum_answered_for_same_answer_pattern": int(minimum_answered),
+    "flagged_row_count": int(len(report)),
+    "automatic_exclusions": False,
+}
+settings_bytes = json.dumps(settings, ensure_ascii=False, indent=2).encode("utf-8")
+st.download_button(
+    "下載複核設定（JSON）",
+    data=settings_bytes,
+    file_name="survey-data-review-settings.json",
+    mime="application/json",
+    help="設定檔含欄位名稱與門檻，不含作答內容或受試者 ID 值。",
+)
+
 with st.expander("判讀限制"):
     st.markdown(
         """
@@ -270,3 +332,4 @@ with st.expander("判讀限制"):
         - 本工具不計算信度、效度或樣本排除決策，也不會修改原始資料。
         """
     )
+
