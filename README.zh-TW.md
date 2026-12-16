@@ -1,7 +1,12 @@
 # Survey Data Review（問卷資料複核）
 
-給問卷研究者使用的本機資料檢視工具。它會摘要問卷作答並標記值得人工複核的資料列，不替研究者判定答卷效度，也不會自動刪除資料。專案仍是早期原型；目前檢查是描述性線索，並非經驗證的問卷品質量表。
+Survey Data Review 是一款供問卷研究者在正式分析前複核原始作答的本機工具。匯入問卷星、Google Forms、SurveyMonkey 等平台匯出的常見檔案，查看缺失、相同作答模式、重複回覆與題目分布，再匯出描述報告及可供 R、Python、SPSS、AMOS、MATLAB 使用的 CSV。
 
+**使用流程：**匯入原始檔 → 選擇 ID 與題目欄位 → 人工複核標記 → 匯出報告與分析檔。
+
+工具不判定答卷有效與否，也不會自動刪除回覆或默默重編碼文字答案；多語欄名字典和設定檔方便回查。在自己的電腦執行時，上傳檔案會在記憶體處理。
+
+> **專案狀態：**早期原型。標記是描述性線索，尚未經驗證為問卷品質量表。
 ## 匯入線上問卷平台的原始資料
 
 本工具以問卷星、Google Forms 等主流線上問卷服務匯出的原始作答表格為目標。其說明頁列有問卷星的 Excel／SPSS 原始答卷匯出、[Google Forms 的 CSV／試算表匯出](https://support.google.com/docs/answer/139706?hl=zh-Hant)，以及 [SurveyMonkey 的 XLS／CSV／SPSS 匯出](https://help.surveymonkey.com/en/surveymonkey/analyze/exports/)。本工具讀取這些常見格式，不會連接問卷平台 API，也不需要平台帳號。
