@@ -879,7 +879,7 @@ def make_analysis_bundle(
     descriptive, frequencies = make_descriptive_tables(summary_data, item_columns)
     flags = review_report if review_report is not None else pd.DataFrame()
     settings = review_settings or {
-        "schema_version": 2,
+        "schema_version": 3,
         "row_count": int(len(data)),
         "item_columns": [str(column) for column in item_columns],
         "automatic_exclusions": False,
@@ -898,7 +898,7 @@ def make_analysis_bundle(
         codebook,
     )
     schema = {
-        "schema_version": 2,
+        "schema_version": 3,
         "encoding": "UTF-8 with BOM",
         "data_file": "analysis_data.csv",
         "AMOS_data_file": "analysis_data_AMOS.csv",
@@ -1182,7 +1182,7 @@ def main() -> None:
             help=(
                 "使用範本中的英文欄名；選項與缺失代碼用 | 分隔。"
                 "多選題請填 multi_select_separator；日期可填 date_format。"
-                "只會依照明確設定檢查，不會自動更改或排除答案。"
+                "字典缺失碼會套用於報告，匯出 CSV 保留原始值；不會自動排除答案。"
             ),
         )
         missing_threshold = st.slider(

@@ -238,3 +238,8 @@ def test_header_only_template_is_a_valid_empty_codebook() -> None:
         ["Q1"],
     )
     assert codebook.empty
+
+
+def test_empty_codebook_file_has_a_clear_validation_error() -> None:
+    with pytest.raises(ValueError, match="UTF-8"):
+        parse_codebook(b"\n", ["Q1"])

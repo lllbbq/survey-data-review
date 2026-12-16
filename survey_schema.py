@@ -73,7 +73,11 @@ def parse_codebook(
             keep_default_na=False,
             encoding="utf-8-sig",
         )
-    except (UnicodeDecodeError, pd.errors.ParserError) as exc:
+    except (
+        UnicodeDecodeError,
+        pd.errors.ParserError,
+        pd.errors.EmptyDataError,
+    ) as exc:
         raise ValueError("題目字典必須是 UTF-8 編碼的 CSV 檔。") from exc
 
     raw.columns = [str(column).strip() for column in raw.columns]
