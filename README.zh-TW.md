@@ -25,10 +25,10 @@
 
 需要 Python 3.10 或更新版本。在此資料夾安裝依賴套件並啟動：
 
-\`\`\`bash
+```bash
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
-\`\`\`
+```
 
 接著開啟 Streamlit 顯示的本機網址。上傳 CSV 或 XLSX 檔，必要時選擇工作表，只選問卷題目欄位，再設定複核門檻。載入 CSV 後，應用程式會顯示採用的檔案編碼。
 
