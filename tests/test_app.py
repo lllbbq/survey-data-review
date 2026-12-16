@@ -60,6 +60,34 @@ def test_excel_sheet_selection_from_memory() -> None:
     assert frame["題目"].tolist() == [2]
 
 
+@pytest.mark.parametrize(
+    ("file_name", "raw"),
+    [
+        ("responses.json", '[{"Q1": 1, "地區": "臺灣"}]'),
+        ("responses.jsonl", '{"Q1": 1, "地區": "臺灣"}\n{"Q1": 2, "地區": "한국"}\n'),
+    ],
+)
+def test_json_and_json_lines_exports(file_name: str, raw: str) -> None:
+    frame, encoding, _ = app.load_table(file_name, raw.encode("utf-8"))
+    expected = [1, 2] if file_name.endswith("jsonl") else [1]
+    assert frame["Q1"].tolist() == expected
+    assert encoding == "utf-8"
+    assert frame["地區"].tolist()[0] == "臺灣"
+
+
+def test_real_spss_file_can_be_loaded_from_memory(tmp_path) -> None:
+    pyreadstat = pytest.importorskip("pyreadstat")
+    source = tmp_path / "sample.sav"
+    pyreadstat.write_sav(
+        pd.DataFrame({"q1": [1.0, 2.0]}),
+        str(source),
+        column_labels=["滿意度"],
+    )
+    frame, _, labels = app.load_table("sample.sav", source.read_bytes())
+    assert frame["q1"].tolist() == [1.0, 2.0]
+    assert labels["q1"] == "滿意度"
+
+
 def test_skips_export_preamble_and_reports_original_row_position() -> None:
     raw = "Google Forms response export\nGenerated 2026-12-16\nID,Q1,Q2\nA01,,1\n"
     frame, _, _ = app.load_table(
