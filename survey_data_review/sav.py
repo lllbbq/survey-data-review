@@ -38,7 +38,7 @@ def write(frame: pd.DataFrame, variables: list[Variable]) -> bytes:
                 variable.name: variable.measure if variable.numeric else "nominal" for variable in variables
             },
             variable_format={
-                variable.name: _format(ready[variable.name]) for variable in variables if variable.numeric
+                variable.name: display_format(ready[variable.name]) for variable in variables if variable.numeric
             },
         )
         content = bytearray(path.read_bytes())
@@ -59,7 +59,7 @@ def _text(series: pd.Series) -> pd.Series:
     return shown.reset_index(drop=True)
 
 
-def _format(numbers: pd.Series) -> str:
+def display_format(numbers: pd.Series) -> str:
     """Wide enough to show the longest number; SPSS would show a longer one as 1.2E+10."""
     present = numbers.dropna()
     digits = len(f"{present.abs().max():.0f}") + 1 if len(present) else 1

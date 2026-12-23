@@ -11,6 +11,7 @@ from .codebook import CATEGORIES
 from .i18n import translate
 from .reading import is_numeric
 from .review import Review
+from .summaries import reveals_answers
 
 SCORE_COLUMNS = [
     "量表", "變數名稱", "題目數", "反向題數", "計分方式", "最少作答比例 (%)",
@@ -33,6 +34,8 @@ class Variable:
     derived_from: str = ""
     option: str = ""
     value_labels: dict[object, str] = field(default_factory=dict)
+    # A frequency table would show what one respondent wrote
+    private: bool = False
 
     @property
     def numeric(self) -> bool:
@@ -54,7 +57,7 @@ class Variable:
         """Whether a frequency table makes sense."""
         if self.role != "item":
             return self.role != "scale_score"
-        return not self.numeric or self.values.nunique() <= 30
+        return not self.private and (not self.numeric or self.values.nunique() <= 30)
 
 
 def variables_of(review: Review, lang: str = "zh") -> list[Variable]:
@@ -88,7 +91,7 @@ def _items(review: Review) -> list[Variable]:
             measure = "ordinal" if spec and spec["scale_name"] else "scale"
         found.append(Variable(
             name, review.survey.labels.get(item) or item, series, measure, source=item,
-            value_labels=labels.get(item, {}),
+            value_labels=labels.get(item, {}), private=reveals_answers(series, spec),
         ))
     return found
 

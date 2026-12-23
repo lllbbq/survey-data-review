@@ -7,6 +7,8 @@ import pandas as pd
 folder = Path(__file__).resolve().parent
 data_path = folder / "analysis_data_Python.csv"
 numeric_names = __NUMERIC_NAMES__
+# Open-ended items are left out, because a frequency table would show single answers.
+counted_names = __COUNTED_NAMES__
 data = pd.read_csv(data_path, dtype=str, encoding="utf-8-sig", keep_default_na=False)
 
 summary_rows = []
@@ -38,7 +40,7 @@ for name in data.columns:
             "minimum": float(numeric.min()) if len(numeric) else None,
             "maximum": float(numeric.max()) if len(numeric) else None,
         })
-        if numeric.nunique(dropna=True) <= 30:
+        if name in counted_names:
             counts = numeric.value_counts(dropna=True).sort_index()
             total = int(counts.sum())
             for value, count in counts.items():
@@ -48,7 +50,7 @@ for name in data.columns:
                     "n": int(count),
                     "percent": round(float(count / total * 100), 2) if total else 0.0,
                 })
-    else:
+    elif name in counted_names:
         counts = valid.value_counts(dropna=True)
         total = int(counts.sum())
         for value, count in counts.items():

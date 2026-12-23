@@ -25,7 +25,9 @@ analysis-ready values, reversed items, scores, means, and alphas were calculated
 from the imported answers with separate code.
 
 The AMOS CSV keeps numeric variables only. If the AMOS file is empty, no selected item
-is numeric.
+is numeric. When data is missing, tick "Estimate means and intercepts" in the Amos
+analysis properties. The Amos file dialog shows .sav files first; change the file type
+for the CSV.
 
 The HTML report is a complete descriptive data-quality report for the selected items.
 It includes item missingness, numeric summaries, category frequencies, review flags,
@@ -44,6 +46,8 @@ Files:
 - transformation_log.csv: what was changed in each item, without quoting answers.
 - scale_scores.csv: how each scale was scored, with summary figures.
 - verification.json: results of the automatic check, when it was run.
+- manifest.json: every file with its SHA-256, when made with the command line.
+- run_config.json: settings to repeat the same work.
 - analysis_schema.json: variable types and package metadata; no response values.
 - survey_data_report.html: full descriptive report; open in a browser or print to PDF.
 - variable_profile.csv, descriptive_summary.csv, categorical_frequencies.csv: report tables.
@@ -55,7 +59,8 @@ Files:
 - scale_reliability.csv and scale_item_diagnostics.csv: mapped-scale diagnostics, when available.
 - analysis_python.py: descriptive summaries and categorical frequencies.
 - analysis_R.R: descriptive summaries and categorical frequencies.
-- analysis_spss.sps: imports the CSV, labels it, and runs descriptives/frequencies.
+- analysis_spss.sps: imports the CSV, labels it, and runs descriptives/frequencies. Enter
+  the folder of this package in its CD line first.
 - analysis_matlab.m: descriptive summaries and categorical frequencies.
 
 Run each script with its software from this folder. The SPSS syntax expects its working

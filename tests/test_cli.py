@@ -232,4 +232,5 @@ def test_r_reads_every_row_in_any_locale(work, run, locale: str) -> None:
     # Six items, then the reversed Q3 and the scale score.
     assert summary["n"].tolist() == [6, 6, 4, 6, 6, 5, 6, 4]
     counts = pd.read_csv("out/analysis_frequencies_R.csv")
-    assert "없음" in counts["value"].tolist()
+    # Written by one respondent, so it is counted above and not shown here.
+    assert "없음" not in counts["value"].tolist()

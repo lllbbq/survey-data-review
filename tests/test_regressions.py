@@ -441,3 +441,48 @@ def test_spss_shows_long_numbers_in_full(tmp_path) -> None:
 def test_an_unreadable_workbook_gets_a_clear_message() -> None:
     with pytest.raises(Problem, match="未損壞"):
         read(b"not a workbook", "a.xlsx")
+
+
+def _large_survey() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """120 rating items with long Korean questions and labels, a category, and an open question."""
+    scale = ["전혀 그렇지 않다고 생각한다", "그렇지 않다고 생각한다", "보통이라고 생각한다", "그렇다고 생각한다", "매우 그렇다고 생각한다"]
+    data = {f"나는 이 서비스를 이용하면서 '항상' 만족스러운 경험을 했다고 생각하며 주변 사람들에게도 추천하고 싶다 {i}": [
+        scale[(i + row) % 5] for row in range(10)
+    ] for i in range(120)}
+    data |= {"성별": ["남", "여"] * 5, "의견": [f"개인 의견 {row}" for row in range(10)]}
+    codes = "|".join(f"{text}={number}" for number, text in enumerate(scale, 1))
+    rows = "".join(f'"{name}",numeric,1,5,S,{codes}\n' for name in list(data)[:120])
+    return pd.DataFrame(data), codebook(
+        "variable,question_type,min_value,max_value,scale_name,value_codes\n" + rows
+        + "성별,single_select,,,,남=1|여=2\n의견,text,,,,\n"
+    )
+
+
+@pytest.mark.skipif(not shutil.which("pspp"), reason="PSPP is not installed")
+def test_spss_syntax_gives_the_same_file_for_a_large_survey(tmp_path) -> None:
+    import pyreadstat
+
+    data, rules = _large_survey()
+    folder = unpack(package(data, None, rules), tmp_path)
+    syntax = (folder / "analysis_spss.sps").read_bytes()
+    assert max(map(len, syntax.splitlines())) <= 256
+    subprocess.run(["pspp", "-o", "out.txt", "analysis_spss.sps"], cwd=folder, check=True)
+    direct, about = pyreadstat.read_sav(str(folder / "analysis_data.sav"))
+    imported, about_imported = pyreadstat.read_sav(str(folder / "analysis_data_from_syntax.sav"))
+    pd.testing.assert_frame_equal(direct, imported)
+    assert about.column_labels == about_imported.column_labels
+    assert about.variable_value_labels == about_imported.variable_value_labels
+    assert about.variable_measure == about_imported.variable_measure
+    numbers = [name for name, kind in about.original_variable_types.items() if kind.startswith("F")]
+    assert all(about.original_variable_types[n] == about_imported.original_variable_types[n] for n in numbers)
+    assert "개인 의견" not in (folder / "out.txt").read_text(encoding="utf-8")
+
+
+def test_scripts_do_not_list_open_answers(tmp_path) -> None:
+    data, rules = _large_survey()
+    folder = unpack(package(data, None, rules), tmp_path)
+    subprocess.run([sys.executable, "analysis_python.py"], cwd=folder, check=True)
+    counts = table(folder, "analysis_frequencies_python.csv")
+    summary = table(folder, "analysis_summary_python.csv")
+    assert "v0121" in set(counts["variable"]) and "v0122" not in set(counts["variable"])
+    assert summary.set_index("variable").loc["v0122", "n"] == 10

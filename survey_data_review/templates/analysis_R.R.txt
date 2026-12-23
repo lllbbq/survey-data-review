@@ -13,6 +13,8 @@ folder <- if (length(file_arg)) dirname(normalizePath(sub("^--file=", "", file_a
 data_path <- file.path(folder, "analysis_data_R.csv")
 if (!file.exists(data_path)) data_path <- file.choose()
 numeric_names <- __NUMERIC_NAMES__
+# Open-ended items are left out, because a frequency table would show single answers.
+counted_names <- __COUNTED_NAMES__
 data <- read.csv(data_path, check.names = FALSE, colClasses = "character",
                  na.strings = "", fileEncoding = "UTF-8-BOM")
 
@@ -34,7 +36,7 @@ for (name in names(data)) {
       minimum = if (length(valid)) min(valid) else NA_real_,
       maximum = if (length(valid)) max(valid) else NA_real_
     )
-    if (length(unique(valid)) <= 30L && length(valid)) {
+    if (name %in% counted_names && length(valid)) {
       tab <- table(valid, useNA = "no")
       frequency_rows[[length(frequency_rows) + 1L]] <- data.frame(
         variable = name, value = names(tab), n = as.integer(tab),
@@ -45,7 +47,7 @@ for (name in names(data)) {
   } else {
     valid <- raw[!missing]
     tab <- table(valid, useNA = "no")
-    if (length(tab)) {
+    if (name %in% counted_names && length(tab)) {
       frequency_rows[[length(frequency_rows) + 1L]] <- data.frame(
         variable = name, value = names(tab), n = as.integer(tab),
         percent = as.numeric(tab) / sum(tab) * 100,

@@ -26,4 +26,6 @@ Use the `survey-data-review` command to turn a questionnaire export into analysi
 - Do not open files marked `contains_individual_answers: true` in a cloud model unless the researcher agrees.
 - Never delete responses. The tool flags rows; the researcher decides.
 
-Writing a questionnaire is a separate tool, `survey-design`. Use it only when the researcher asks for it; see `DESIGN.md`.
+Writing a questionnaire is a separate tool, `survey-design`. Use it only when the researcher asks for it; see [Design a questionnaire](docs/en/questionnaire-design.md#for-ai-agents).
+
+Reference: [codebook fields](docs/en/codebook.md), [options and exit codes](docs/en/command-line.md), [package files](docs/en/results.md#what-the-package-contains).

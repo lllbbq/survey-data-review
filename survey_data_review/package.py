@@ -40,6 +40,7 @@ def package_files(review: Review, lang: str = "zh") -> dict[str, bytes]:
     imported.columns = [variable.name for variable in variables if variable.role == "item"]
     numeric = [variable.name for variable in variables if variable.numeric]
     measured = [variable.name for variable in variables if variable.measured]
+    counted = [variable.name for variable in variables if variable.counted]
     ready_csv, one_line_csv = csv_export(ready), csv_export(one_line)
 
     def table(frame: pd.DataFrame) -> bytes:
@@ -72,10 +73,10 @@ def package_files(review: Review, lang: str = "zh") -> dict[str, bytes]:
         "scale_notes.csv": table(review.scales.notes),
         "scale_item_diagnostics.csv": table(review.scales.items),
         "review_settings.json": as_json(review.settings),
-        "analysis_python.py": scripts.python(measured),
-        "analysis_R.R": scripts.r(measured),
+        "analysis_python.py": scripts.python(measured, counted),
+        "analysis_R.R": scripts.r(measured, counted),
         "analysis_spss.sps": _spss_syntax(variables, one_line),
-        "analysis_matlab.m": scripts.matlab(measured),
+        "analysis_matlab.m": scripts.matlab(measured, counted),
         "README.txt": scripts.template("README.txt").encode("utf-8"),
     }
 
@@ -169,6 +170,10 @@ def _spss_syntax(variables: list[Variable], one_line: pd.DataFrame) -> bytes:
             }))
     return scripts.spss(
         formats, [(variable.name, variable.label) for variable in variables], labels,
+        {
+            variable.name: (sav.display_format(one_line[variable.name]), variable.measure)
+            for variable in variables if variable.numeric
+        },
         [variable.name for variable in variables if variable.measured],
         [variable.name for variable in variables if variable.counted],
     )

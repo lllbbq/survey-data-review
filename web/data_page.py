@@ -282,7 +282,7 @@ def suggestions(page: Page, columns: list[dict[str, object]], table: pd.DataFram
                 t("轉成分數"), key=f"apply-{text}", on_click=apply, args=(dict.fromkeys(names, fields),)
             )
     for text, names in codes.items():
-        with st.container(key=f"missing-{hashlib.md5(text.encode()).hexdigest()[:8]}"):
+        with st.container(key=f"absent-{hashlib.md5(text.encode()).hexdigest()[:8]}"):
             words, action = st.columns([3, 1], vertical_alignment="center")
             with words:
                 st.markdown(t("{codes} 是否代表沒有作答？", codes="**" + text.replace("|", "**, **") + "**"))
@@ -309,10 +309,10 @@ def table_columns(page: Page) -> dict[str, object]:
     t, c = page.t, st.column_config
     return {
         "include": c.CheckboxColumn(t("匯出"), width=95),
-        "variable": c.TextColumn(t("欄位"), disabled=True, width=180),
+        "variable": c.TextColumn(t("欄位"), disabled=True, width=170),
         "content": c.TextColumn(t("內容"), disabled=True, width=165),
         "question_type": c.SelectboxColumn(
-            t("題型"), options=list(KINDS), format_func=lambda kind: t(KINDS[kind]), required=True
+            t("題型"), options=list(KINDS), format_func=lambda kind: t(KINDS[kind]), required=True, width=105,
         ),
         "min_value": c.NumberColumn(t("最小值"), width=102),
         "max_value": c.NumberColumn(t("最大值"), width=102),
@@ -532,14 +532,14 @@ def check_step(
     scores = score_table(review, page.lang)
     if len(review.scales.reliability) or len(review.scales.notes) or len(scores):
         st.subheader(t("量表"))
-        if len(review.scales.notes):
-            page.table(review.scales.notes)
         if len(scores):
             page.table(scores)
         if len(review.scales.reliability):
             st.caption(t("Cronbach's alpha 是描述性指標，沒有通用的合格門檻。"))
             page.table(review.scales.reliability)
             page.table(review.scales.items)
+        if len(review.scales.notes):
+            page.table(review.scales.notes)
     steps.button(3)
     return review
 

@@ -91,6 +91,17 @@ def _number_counts(answered: pd.Series, labels: dict[object, str]) -> Counts:
     ]
 
 
+def reveals_answers(series: pd.Series, spec: dict[str, object] | None = None) -> bool:
+    """Whether a plain frequency table would show an answer that the report keeps back."""
+    answered = series.dropna()
+    if is_numeric(series):
+        return bool(answered.abs().ge(1e7).any())
+    if spec and spec["question_type"] == "multi_select" and spec["multi_select_separator"]:
+        return True
+    counts = text_counts(answered, spec)
+    return not counts or any(isinstance(answer, Message) for answer, _ in counts)
+
+
 def text_counts(answered: pd.Series, spec: dict[str, object] | None = None) -> Counts:
     """Count categories without showing open-ended or one-off answers."""
     kind = spec["question_type"] if spec else ""

@@ -3,6 +3,8 @@
 folder = fileparts(mfilename('fullpath'));
 dataFile = fullfile(folder, 'analysis_data_MATLAB.csv');
 numericVars = __NUMERIC_NAMES__;
+% Open-ended items are left out, because a frequency table would show single answers.
+countedVars = __COUNTED_NAMES__;
 opts = detectImportOptions(dataFile, 'Encoding', 'UTF-8');
 allVars = opts.VariableNames;
 categoricalVars = setdiff(allVars, numericVars, 'stable');
@@ -25,7 +27,7 @@ for i = 1:nVars
         end
         if numel(valid) > 1, spread = std(valid, 0); else, spread = NaN; end
         nValid = numel(valid);
-        if ~isempty(valid) && numel(unique(valid)) <= 30
+        if ~isempty(valid) && ismember(char(name), countedVars)
             [uniqueValues, ~, group] = unique(valid);
             counts = accumarray(group, 1);
             for j = 1:numel(uniqueValues)
@@ -39,7 +41,7 @@ for i = 1:nVars
         valid = x(~missing);
         nValid = numel(valid);
         avg = NaN; spread = NaN; med = NaN; low = NaN; high = NaN;
-        if ~isempty(valid)
+        if ~isempty(valid) && ismember(char(name), countedVars)
             [uniqueValues, ~, group] = unique(valid);
             counts = accumarray(group, 1);
             for j = 1:numel(uniqueValues)

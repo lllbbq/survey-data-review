@@ -99,11 +99,11 @@
 [data-testid="stExpanderDetails"] { padding: .4rem 0 1.4rem; }
 
 /* What needs a decision */
-[class*="st-key-suggest-"], [class*="st-key-missing-"] { border-top: 1px solid var(--hair); padding-block: 1.3rem .9rem; padding-inline: 1.7rem 0; position: relative; }
-[class*="st-key-suggest-"]::before, [class*="st-key-missing-"]::before {
+[class*="st-key-suggest-"], [class*="st-key-absent-"] { border-top: 1px solid var(--hair); padding-block: 1.3rem .9rem; padding-inline: 1.7rem 0; position: relative; }
+[class*="st-key-suggest-"]::before, [class*="st-key-absent-"]::before {
   content: ""; position: absolute; top: 1.72rem; inset-inline-start: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--judge);
 }
-[class*="st-key-suggest-"] [data-testid="stColumn"]:last-child [data-testid="stVerticalBlock"], [class*="st-key-missing-"] [data-testid="stColumn"]:last-child [data-testid="stVerticalBlock"] { align-items: flex-end; }
+[class*="st-key-suggest-"] [data-testid="stColumn"]:last-child [data-testid="stVerticalBlock"], [class*="st-key-absent-"] [data-testid="stColumn"]:last-child [data-testid="stVerticalBlock"] { align-items: flex-end; }
 
 .ladder { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: .5rem 0 .3rem; padding: 0; max-width: 46rem; }
 .ladder li { display: grid; justify-items: center; align-content: start; gap: .45rem; text-align: center; font-size: .9rem; line-height: 1.35; position: relative; margin: 0; padding: 0 .3rem; }
