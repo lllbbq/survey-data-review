@@ -1,0 +1,65 @@
+% Descriptive survey summaries for analysis_data_MATLAB.csv.
+% Run this script from MATLAB; it reads files beside this script.
+folder = fileparts(mfilename('fullpath'));
+dataFile = fullfile(folder, 'analysis_data_MATLAB.csv');
+numericVars = __NUMERIC_NAMES__;
+opts = detectImportOptions(dataFile, 'Encoding', 'UTF-8');
+allVars = opts.VariableNames;
+categoricalVars = setdiff(allVars, numericVars, 'stable');
+if ~isempty(categoricalVars)
+    opts = setvartype(opts, categoricalVars, 'string');
+end
+T = readtable(dataFile, opts);
+nVars = width(T);
+summaryRows = cell(nVars, 9);
+frequencyRows = {};
+nFrequency = 0;
+for i = 1:nVars
+    name = string(T.Properties.VariableNames{i});
+    x = T.(T.Properties.VariableNames{i});
+    if isnumeric(x)
+        missing = isnan(x);
+        valid = x(~missing);
+        if isempty(valid), avg = NaN; med = NaN; low = NaN; high = NaN; else
+            avg = mean(valid); med = median(valid); low = min(valid); high = max(valid);
+        end
+        if numel(valid) > 1, spread = std(valid, 0); else, spread = NaN; end
+        nValid = numel(valid);
+        if ~isempty(valid) && numel(unique(valid)) <= 30
+            [uniqueValues, ~, group] = unique(valid);
+            counts = accumarray(group, 1);
+            for j = 1:numel(uniqueValues)
+                nFrequency = nFrequency + 1;
+                frequencyRows(nFrequency, :) = {char(name), char(string(uniqueValues(j))), counts(j), counts(j) / nValid * 100};
+            end
+        end
+    else
+        x = string(x);
+        missing = ismissing(x) | strlength(strtrim(x)) == 0;
+        valid = x(~missing);
+        nValid = numel(valid);
+        avg = NaN; spread = NaN; med = NaN; low = NaN; high = NaN;
+        if ~isempty(valid)
+            [uniqueValues, ~, group] = unique(valid);
+            counts = accumarray(group, 1);
+            for j = 1:numel(uniqueValues)
+                nFrequency = nFrequency + 1;
+                frequencyRows(nFrequency, :) = {char(name), char(uniqueValues(j)), counts(j), counts(j) / nValid * 100};
+            end
+        end
+    end
+    nMissing = sum(missing);
+    pctMissing = 0;
+    if height(T) > 0, pctMissing = nMissing / height(T) * 100; end
+    summaryRows(i, :) = {char(name), nValid, nMissing, pctMissing, avg, spread, med, low, high};
+end
+summary = cell2table(summaryRows, 'VariableNames', {'variable','n','missing','missing_percent','mean','sd','median','minimum','maximum'});
+writetable(summary, fullfile(folder, 'analysis_summary_matlab.csv'), 'Encoding', 'UTF-8');
+if isempty(frequencyRows)
+    frequencies = table(string.empty(0,1), string.empty(0,1), zeros(0,1), zeros(0,1), ...
+        'VariableNames', {'variable','value','n','percent'});
+else
+    frequencies = cell2table(frequencyRows, 'VariableNames', {'variable','value','n','percent'});
+end
+writetable(frequencies, fullfile(folder, 'analysis_frequencies_matlab.csv'), 'Encoding', 'UTF-8');
+disp("Saved descriptive summaries and category frequencies.");

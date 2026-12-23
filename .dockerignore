@@ -4,5 +4,6 @@
 __pycache__
 *.py[cod]
 tests
+docs
 README*
 LICENSE

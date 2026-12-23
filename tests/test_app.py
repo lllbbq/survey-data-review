@@ -6,40 +6,31 @@ import shutil
 import subprocess
 import sys
 import types
-import zipfile
 
 import pandas as pd
 import pytest
 
-import app
-from survey_schema import (
-    CODEBOOK_COLUMNS,
-    make_codebook_findings,
-    make_scale_diagnostics,
-    parse_codebook,
-)
+from helpers import flags, package, read, survey_of
+from survey_data_review.codebook import COLUMNS, parse_codebook
+from survey_data_review.reading import list_sheets
 
 
 @pytest.mark.parametrize(
     ("text", "encoding", "choice"),
     [
-        ("受試者,題目\nA01,同意", "utf-8-sig", "UTF-8-SIG"),
-        ("응답자,문항\nA01,동의", "cp949", "CP949"),
-        ("受访者,问题\nA01,同意", "gb18030", "GB18030"),
-        ("受訪者,題目\nA01,同意", "big5", "Big5"),
-        ("回答者,質問\nA01,同意", "shift_jis", "Shift-JIS"),
-        ("répondant,réponse\nA01,oui", "cp1252", "Windows-1252"),
+        ("受試者,題目\nA01,同意", "utf-8-sig", "utf-8-sig"),
+        ("응답자,문항\nA01,동의", "cp949", "cp949"),
+        ("受访者,问题\nA01,同意", "gb18030", "gb18030"),
+        ("受訪者,題目\nA01,同意", "big5", "big5"),
+        ("回答者,質問\nA01,同意", "shift_jis", "shift-jis"),
+        ("répondant,réponse\nA01,oui", "cp1252", "windows-1252"),
     ],
 )
 def test_manual_multilingual_encodings(text: str, encoding: str, choice: str) -> None:
-    frame, used_encoding, _ = app.load_table(
-        "responses.csv",
-        text.encode(encoding),
-        encoding_choice=choice,
-    )
-    assert frame.shape == (1, 2)
-    assert frame.iloc[0, 1] in {"同意", "동의", "oui"}
-    assert used_encoding is not None
+    survey = read(text.encode(encoding), encoding=choice)
+    assert survey.frame.shape == (1, 2)
+    assert survey.frame.iloc[0, 1] in {"同意", "동의", "oui"}
+    assert survey.encoding == choice
 
 
 @pytest.mark.parametrize(
@@ -48,7 +39,7 @@ def test_manual_multilingual_encodings(text: str, encoding: str, choice: str) ->
 )
 def test_detects_common_delimiters(extension: str, delimiter: str) -> None:
     raw = f"respondent{delimiter}item_a{delimiter}item_b\nA01{delimiter}1{delimiter}2\n"
-    frame, _, _ = app.load_table(extension, raw.encode("utf-8"))
+    frame = read(raw, extension).frame
     assert list(frame.columns) == ["respondent", "item_a", "item_b"]
     assert frame.iloc[0].tolist() == ["A01", 1, 2]
 
@@ -59,10 +50,8 @@ def test_excel_sheet_selection_from_memory() -> None:
         pd.DataFrame({"題目": [1]}).to_excel(writer, sheet_name="資料", index=False)
         pd.DataFrame({"題目": [2]}).to_excel(writer, sheet_name="第二份", index=False)
     workbook.seek(0)
-    assert app.list_sheets("survey.xlsx", workbook.getvalue()) == ["資料", "第二份"]
-    frame, _, _ = app.load_table(
-        "survey.xlsx", workbook.getvalue(), sheet_name="第二份"
-    )
+    assert list_sheets("survey.xlsx", workbook.getvalue()) == ["資料", "第二份"]
+    frame = read(workbook.getvalue(), "survey.xlsx", sheet="第二份").frame
     assert frame["題目"].tolist() == [2]
 
 
@@ -74,10 +63,11 @@ def test_excel_sheet_selection_from_memory() -> None:
     ],
 )
 def test_json_and_json_lines_exports(file_name: str, raw: str) -> None:
-    frame, encoding, _ = app.load_table(file_name, raw.encode("utf-8"))
+    survey = read(raw, file_name)
+    frame = survey.frame
     expected = [1, 2] if file_name.endswith("jsonl") else [1]
     assert frame["Q1"].tolist() == expected
-    assert encoding == "utf-8"
+    assert survey.encoding == "utf-8"
     assert frame["地區"].tolist()[0] == "臺灣"
 
 
@@ -89,57 +79,48 @@ def test_real_spss_file_can_be_loaded_from_memory(tmp_path) -> None:
         str(source),
         column_labels=["滿意度"],
     )
-    frame, _, labels = app.load_table("sample.sav", source.read_bytes())
-    assert frame["q1"].tolist() == [1.0, 2.0]
-    assert labels["q1"] == "滿意度"
+    survey = read(source.read_bytes(), "sample.sav")
+    assert survey.frame["q1"].tolist() == [1.0, 2.0]
+    assert survey.labels["q1"] == "滿意度"
 
 
 def test_skips_export_preamble_and_reports_original_row_position() -> None:
     raw = "Google Forms response export\nGenerated 2026-12-16\nID,Q1,Q2\nA01,,1\n"
-    frame, _, _ = app.load_table(
-        "forms.csv", raw.encode("utf-8"), header_row=3
-    )
-    assert list(frame.columns) == ["ID", "Q1", "Q2"]
-    report = app.make_review_report(frame, ["Q1", "Q2"], "ID", 50, 2, header_row=3)
+    survey = read(raw, header_row=3)
+    assert list(survey.frame.columns) == ["ID", "Q1", "Q2"]
+    report = flags(survey, ["Q1", "Q2"], id_column="ID", missing_threshold=50)
     assert report["資料列位置"].tolist() == [4]
 
 
 def test_preserves_zero_padded_codes_and_reads_decimal_comma() -> None:
     raw = "ID;code;amount\nA01;01;1.234,50\nA02;02;2.000,00\n"
-    frame, _, _ = app.load_table(
-        "responses.txt",
-        raw.encode("utf-8"),
-        encoding_choice="UTF-8",
-        delimiter_choice="分號 ;",
-        decimal_mark=",",
-        thousands_mark=".",
-    )
+    frame = read(
+        raw, "responses.txt", encoding="utf-8", delimiter="semicolon", decimal_mark=",", thousands_mark="period"
+    ).frame
     assert frame["code"].tolist() == ["01", "02"]
     assert frame["amount"].tolist() == pytest.approx([1234.5, 2000.0])
 
 
 def test_review_handles_one_or_two_items_without_straightline_flag() -> None:
     data = pd.DataFrame({"q1": [1, 2], "q2": [1, None]})
-    report = app.make_review_report(data, ["q1", "q2"], None, 50, 2)
-    assert "已回答題目均為相同答案" not in " ".join(
-        report.get("待人工複核原因", pd.Series(dtype=str)).tolist()
-    )
+    report = flags(data, missing_threshold=50)
+    assert "均為相同答案" not in " ".join(report["待人工複核原因"])
     assert report["資料列位置"].tolist() == [3]
 
 
 def test_statistical_file_reader_preserves_unicode_variable_labels(monkeypatch) -> None:
     expected = pd.DataFrame({"q1": [1, 2]})
     fake_metadata = types.SimpleNamespace(
-        column_names_to_labels={"q1": "滿意度題目"}
+        column_names_to_labels={"q1": "滿意度題目"}, variable_value_labels={}
     )
     fake_reader = types.SimpleNamespace(
         read_sav=lambda stream: (expected, fake_metadata)
     )
     monkeypatch.setitem(sys.modules, "pyreadstat", fake_reader)
-    frame, encoding, labels = app.load_table("survey.sav", b"mock SAV bytes")
-    assert frame.equals(expected)
-    assert encoding is None
-    assert labels == {"q1": "滿意度題目"}
+    survey = read(b"mock SAV bytes", "survey.sav")
+    assert survey.frame["q1"].tolist() == [1, 2]
+    assert survey.encoding is None
+    assert survey.labels == {"q1": "滿意度題目"}
 
 
 def test_analysis_bundle_maps_unicode_and_runs_python_script(tmp_path) -> None:
@@ -150,67 +131,63 @@ def test_analysis_bundle_maps_unicode_and_runs_python_script(tmp_path) -> None:
             "地區 / Region": ["臺灣", "한국", "臺灣"],
         }
     )
-    archive = app.make_analysis_bundle(
-        data,
-        ["滿意度（總體）", "地區 / Region"],
-        {"滿意度（總體）": "整體滿意程度"},
+    files = package(
+        survey_of(data, labels={"滿意度（總體）": "整體滿意程度"}), ["滿意度（總體）", "地區 / Region"]
     )
-    with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
-        names = set(zipped.namelist())
-        assert {
-            "analysis_data.csv",
-            "analysis_data_R.csv",
-            "analysis_data_Python.csv",
-            "analysis_data_SPSS.csv",
-            "analysis_data_AMOS.csv",
-            "analysis_data_MATLAB.csv",
-            "variable_dictionary.csv",
-            "analysis_schema.json",
-            "survey_data_report.html",
-            "variable_profile.csv",
-            "descriptive_summary.csv",
-            "categorical_frequencies.csv",
-            "review_flags.csv",
-            "review_settings.json",
-            "analysis_python.py",
-            "analysis_R.R",
-            "analysis_spss.sps",
-            "analysis_matlab.m",
-        } <= names
-        schema = json.loads(zipped.read("analysis_schema.json"))
-        assert schema["id_values_included"] is False
-        assert schema["numeric_variables"] == ["v0001"]
-        assert schema["AMOS_numeric_variables"] == ["v0001"]
-        assert not zipped.read("analysis_data_AMOS.csv").startswith(b"\xef\xbb\xbf")
-        dictionary = zipped.read("variable_dictionary.csv").decode("utf-8-sig")
-        assert "滿意度（總體）" in dictionary
-        assert "受試者編號" not in dictionary
-        assert "整體滿意程度" in zipped.read("analysis_spss.sps").decode("utf-8-sig")
-        report_frequencies = pd.read_csv(
-            io.BytesIO(zipped.read("categorical_frequencies.csv")),
-            encoding="utf-8-sig",
-        )
-        assert "滿意度（總體）" in report_frequencies["題目欄位"].tolist()
-        amos_data = pd.read_csv(
-            io.BytesIO(zipped.read("analysis_data_AMOS.csv")),
-            encoding="utf-8-sig",
-        )
-        assert list(amos_data.columns) == ["v0001"]
-        report_html = zipped.read("survey_data_report.html").decode("utf-8")
-        assert "問卷資料描述報告" in report_html
-        assert "地區 / Region" in report_html
-        for script_name in ("analysis_R.R", "analysis_spss.sps", "analysis_matlab.m"):
-            assert zipped.read(script_name)
+    assert {
+        "analysis_data.csv",
+        "analysis_data_R.csv",
+        "analysis_data_Python.csv",
+        "analysis_data_SPSS.csv",
+        "analysis_data_AMOS.csv",
+        "analysis_data_MATLAB.csv",
+        "variable_dictionary.csv",
+        "analysis_schema.json",
+        "survey_data_report.html",
+        "variable_profile.csv",
+        "descriptive_summary.csv",
+        "categorical_frequencies.csv",
+        "review_flags.csv",
+        "review_settings.json",
+        "analysis_python.py",
+        "analysis_R.R",
+        "analysis_spss.sps",
+        "analysis_matlab.m",
+    } <= set(files)
+    schema = json.loads(files["analysis_schema.json"])
+    assert schema["id_values_included"] is False
+    assert schema["numeric_variables"] == ["v0001"]
+    assert schema["AMOS_numeric_variables"] == ["v0001"]
+    assert not files["analysis_data_AMOS.csv"].startswith(b"\xef\xbb\xbf")
+    dictionary = files["variable_dictionary.csv"].decode("utf-8-sig")
+    assert "滿意度（總體）" in dictionary
+    assert "受試者編號" not in dictionary
+    assert "整體滿意程度" in files["analysis_spss.sps"].decode("utf-8-sig")
+    report_frequencies = pd.read_csv(
+        io.BytesIO(files["categorical_frequencies.csv"]),
+        encoding="utf-8-sig",
+    )
+    assert "滿意度（總體）" in report_frequencies["題目欄位"].tolist()
+    amos_data = pd.read_csv(
+        io.BytesIO(files["analysis_data_AMOS.csv"]),
+        encoding="utf-8-sig",
+    )
+    assert list(amos_data.columns) == ["v0001"]
+    report_html = files["survey_data_report.html"].decode("utf-8")
+    assert "問卷資料描述報告" in report_html
+    assert "地區 / Region" in report_html
+    for script_name in ("analysis_R.R", "analysis_spss.sps", "analysis_matlab.m"):
+        assert files[script_name]
 
-        run_dir = tmp_path / "package"
-        run_dir.mkdir()
-        for filename in (
-            "analysis_data_Python.csv",
-            "analysis_python.py",
-            "analysis_data_R.csv",
-            "analysis_R.R",
-        ):
-            (run_dir / filename).write_bytes(zipped.read(filename))
+    run_dir = tmp_path / "package"
+    run_dir.mkdir()
+    for filename in (
+        "analysis_data_Python.csv",
+        "analysis_python.py",
+        "analysis_data_R.csv",
+        "analysis_R.R",
+    ):
+        (run_dir / filename).write_bytes(files[filename])
 
     result = subprocess.run(
         [sys.executable, "analysis_python.py"],
@@ -277,58 +254,35 @@ def test_bundle_includes_codebook_findings_and_scale_diagnostics() -> None:
                 }
                 for index, variable in enumerate(data.columns, start=1)
             ],
-            columns=CODEBOOK_COLUMNS,
+            columns=COLUMNS,
         ).to_csv(index=False).encode("utf-8-sig"),
         list(data.columns),
     )
-    findings = make_codebook_findings(data, codebook)
-    scales, items = make_scale_diagnostics(data, codebook, list(data.columns))
-    review = app.make_review_report(
-        data,
-        list(data.columns),
-        None,
-        100,
-        3,
-        codebook_findings=findings,
+    files = package(data, codebook=codebook)
+    assert {
+        "questionnaire_codebook.csv",
+        "codebook_findings.csv",
+        "scale_reliability.csv",
+        "scale_item_diagnostics.csv",
+    } <= set(files)
+    finding_text = files["codebook_findings.csv"].decode("utf-8-sig")
+    assert "題目二" in finding_text
+    assert "99" not in finding_text
+    exported_source = pd.read_csv(
+        io.BytesIO(files["analysis_data.csv"]),
+        encoding="utf-8-sig",
     )
-    package = app.make_analysis_bundle(
-        data,
-        list(data.columns),
-        review_report=review,
-        review_settings={"codebook_enabled": True, "automatic_exclusions": False},
-        codebook=codebook,
-        codebook_findings=findings,
-        scale_summary=scales,
-        item_diagnostics=items,
+    assert exported_source["v0002"].iloc[-1] == 99
+    descriptive = pd.read_csv(
+        io.BytesIO(files["descriptive_summary.csv"]),
+        encoding="utf-8-sig",
     )
-
-    with zipfile.ZipFile(io.BytesIO(package)) as zipped:
-        assert {
-            "questionnaire_codebook.csv",
-            "codebook_findings.csv",
-            "scale_reliability.csv",
-            "scale_item_diagnostics.csv",
-        } <= set(zipped.namelist())
-        finding_text = zipped.read("codebook_findings.csv").decode("utf-8-sig")
-        assert "題目二" in finding_text
-        assert "99" not in finding_text
-        exported_source = pd.read_csv(
-            io.BytesIO(zipped.read("analysis_data.csv")),
-            encoding="utf-8-sig",
-        )
-        assert exported_source["v0002"].iloc[-1] == 99
-        descriptive = pd.read_csv(
-            io.BytesIO(zipped.read("descriptive_summary.csv")),
-            encoding="utf-8-sig",
-        )
-        question_two = descriptive.loc[
-            descriptive["題目欄位"] == "題目二"
-        ].iloc[0]
-        assert question_two["缺失"] == 1
-        scale_text = zipped.read("scale_reliability.csv").decode("utf-8-sig")
-        assert "服務量表" in scale_text
-        report_html = zipped.read("survey_data_report.html").decode("utf-8")
-        assert "Cronbach's alpha" in report_html
-        assert "題目字典檢查明細" in report_html
-
-
+    question_two = descriptive.loc[
+        descriptive["題目欄位"] == "題目二"
+    ].iloc[0]
+    assert question_two["缺失"] == 1
+    scale_text = files["scale_reliability.csv"].decode("utf-8-sig")
+    assert "服務量表" in scale_text
+    report_html = files["survey_data_report.html"].decode("utf-8")
+    assert "Cronbach's alpha" in report_html
+    assert "題目字典檢查明細" in report_html

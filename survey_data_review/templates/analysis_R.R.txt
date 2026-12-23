@@ -1,0 +1,68 @@
+# Descriptive survey summaries for analysis_data_R.csv.
+# Run with: Rscript analysis_R.R, or open and run in RStudio.
+# A non-UTF-8 session would cut the file off at the first non-English answer.
+if (!isTRUE(l10n_info()[["UTF-8"]])) {
+  for (name in c("C.UTF-8", "en_US.UTF-8", ".UTF-8")) {
+    if (nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", name)))) break
+  }
+  if (!isTRUE(l10n_info()[["UTF-8"]])) stop("Run this script in a UTF-8 session.")
+}
+args <- commandArgs(trailingOnly = FALSE)
+file_arg <- grep("^--file=", args, value = TRUE)
+folder <- if (length(file_arg)) dirname(normalizePath(sub("^--file=", "", file_arg[1]))) else getwd()
+data_path <- file.path(folder, "analysis_data_R.csv")
+if (!file.exists(data_path)) data_path <- file.choose()
+numeric_names <- __NUMERIC_NAMES__
+data <- read.csv(data_path, check.names = FALSE, colClasses = "character",
+                 na.strings = "", fileEncoding = "UTF-8-BOM")
+
+summary_rows <- list()
+frequency_rows <- list()
+for (name in names(data)) {
+  raw <- data[[name]]
+  missing <- is.na(raw) | !nzchar(trimws(raw))
+  if (name %in% numeric_names) {
+    x <- suppressWarnings(as.numeric(raw))
+    missing <- missing | is.na(x)
+    valid <- x[!missing]
+    summary_rows[[length(summary_rows) + 1L]] <- data.frame(
+      variable = name, n = length(valid), missing = sum(missing),
+      missing_percent = if (length(raw)) mean(missing) * 100 else 0,
+      mean = if (length(valid)) mean(valid) else NA_real_,
+      sd = if (length(valid) > 1L) sd(valid) else NA_real_,
+      median = if (length(valid)) median(valid) else NA_real_,
+      minimum = if (length(valid)) min(valid) else NA_real_,
+      maximum = if (length(valid)) max(valid) else NA_real_
+    )
+    if (length(unique(valid)) <= 30L && length(valid)) {
+      tab <- table(valid, useNA = "no")
+      frequency_rows[[length(frequency_rows) + 1L]] <- data.frame(
+        variable = name, value = names(tab), n = as.integer(tab),
+        percent = as.numeric(tab) / sum(tab) * 100,
+        stringsAsFactors = FALSE
+      )
+    }
+  } else {
+    valid <- raw[!missing]
+    tab <- table(valid, useNA = "no")
+    if (length(tab)) {
+      frequency_rows[[length(frequency_rows) + 1L]] <- data.frame(
+        variable = name, value = names(tab), n = as.integer(tab),
+        percent = as.numeric(tab) / sum(tab) * 100,
+        stringsAsFactors = FALSE
+      )
+    }
+    summary_rows[[length(summary_rows) + 1L]] <- data.frame(
+      variable = name, n = length(valid), missing = sum(missing),
+      missing_percent = if (length(raw)) mean(missing) * 100 else 0,
+      mean = NA_real_, sd = NA_real_, median = NA_real_,
+      minimum = NA_real_, maximum = NA_real_
+    )
+  }
+}
+summary <- if (length(summary_rows)) do.call(rbind, summary_rows) else data.frame()
+frequencies <- if (length(frequency_rows)) do.call(rbind, frequency_rows) else
+  data.frame(variable = character(), value = character(), n = integer(), percent = numeric())
+write.csv(summary, file.path(folder, "analysis_summary_R.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+write.csv(frequencies, file.path(folder, "analysis_frequencies_R.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+cat("Saved analysis_summary_R.csv and analysis_frequencies_R.csv\n")

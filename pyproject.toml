@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "survey-data-review"
+description = "Turn raw questionnaire exports into documented analysis files"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dynamic = ["version"]
+dependencies = [
+    "pandas>=2.2,<4.0",
+    "openpyxl>=3.1,<4.0",
+    "charset-normalizer>=3.3,<5.0",
+    "pyreadstat>=1.2.8,<2.0",
+    "xlrd>=2.0.1,<3.0",
+    "pyxlsb>=1.0.10,<2.0",
+    "odfpy>=1.4.1,<2.0",
+    "python-docx>=1.1,<2.0",
+]
+
+[project.optional-dependencies]
+web = ["streamlit>=1.65,<2.0"]
+
+[project.scripts]
+survey-data-review = "survey_data_review.cli:main"
+survey-design = "survey_data_review.design.cli:main"
+
+[tool.setuptools]
+packages = ["survey_data_review", "survey_data_review.design", "survey_data_review.locales", "survey_data_review.templates"]
+package-data = { survey_data_review = ["locales/*.json", "templates/*"] }
+
+[tool.setuptools.dynamic]
+version = { attr = "survey_data_review.__version__" }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

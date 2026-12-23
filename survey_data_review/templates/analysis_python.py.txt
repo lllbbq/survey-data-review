@@ -1,0 +1,67 @@
+"""Descriptive survey summaries for analysis_data_Python.csv.
+Run with: python analysis_python.py
+"""
+from pathlib import Path
+import pandas as pd
+
+folder = Path(__file__).resolve().parent
+data_path = folder / "analysis_data_Python.csv"
+numeric_names = __NUMERIC_NAMES__
+data = pd.read_csv(data_path, dtype=str, encoding="utf-8-sig", keep_default_na=False)
+
+summary_rows = []
+frequency_rows = []
+for name in data.columns:
+    raw = data[name].astype("string")
+    missing = raw.isna() | raw.str.strip().eq("")
+    valid = raw[~missing]
+    row = {
+        "variable": name,
+        "n": int((~missing).sum()),
+        "missing": int(missing.sum()),
+        "missing_percent": round(float(missing.mean() * 100), 2) if len(raw) else 0.0,
+        "mean": None,
+        "sd": None,
+        "median": None,
+        "minimum": None,
+        "maximum": None,
+    }
+    if name in numeric_names:
+        numeric = pd.to_numeric(raw.mask(missing), errors="coerce").dropna()
+        row.update({
+            "n": int(len(numeric)),
+            "missing": int(len(raw) - len(numeric)),
+            "missing_percent": round(float((len(raw) - len(numeric)) / len(raw) * 100), 2) if len(raw) else 0.0,
+            "mean": float(numeric.mean()) if len(numeric) else None,
+            "sd": float(numeric.std(ddof=1)) if len(numeric) > 1 else None,
+            "median": float(numeric.median()) if len(numeric) else None,
+            "minimum": float(numeric.min()) if len(numeric) else None,
+            "maximum": float(numeric.max()) if len(numeric) else None,
+        })
+        if numeric.nunique(dropna=True) <= 30:
+            counts = numeric.value_counts(dropna=True).sort_index()
+            total = int(counts.sum())
+            for value, count in counts.items():
+                frequency_rows.append({
+                    "variable": name,
+                    "value": value,
+                    "n": int(count),
+                    "percent": round(float(count / total * 100), 2) if total else 0.0,
+                })
+    else:
+        counts = valid.value_counts(dropna=True)
+        total = int(counts.sum())
+        for value, count in counts.items():
+            frequency_rows.append({
+                "variable": name,
+                "value": value,
+                "n": int(count),
+                "percent": round(float(count / total * 100), 2) if total else 0.0,
+            })
+    summary_rows.append(row)
+
+pd.DataFrame(summary_rows).to_csv(folder / "analysis_summary_python.csv", index=False, encoding="utf-8-sig")
+pd.DataFrame(frequency_rows, columns=["variable", "value", "n", "percent"]).to_csv(
+    folder / "analysis_frequencies_python.csv", index=False, encoding="utf-8-sig"
+)
+print("Saved analysis_summary_python.csv and analysis_frequencies_python.csv")

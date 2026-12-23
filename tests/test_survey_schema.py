@@ -3,16 +3,12 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from survey_schema import (
-    CODEBOOK_COLUMNS,
-    make_codebook_findings,
-    make_scale_diagnostics,
-    parse_codebook,
-)
+from helpers import answers, review
+from survey_data_review.codebook import COLUMNS, parse_codebook
 
 
 def codebook_csv(rows: list[dict[str, object]]) -> bytes:
-    return pd.DataFrame(rows, columns=CODEBOOK_COLUMNS).to_csv(
+    return pd.DataFrame(rows, columns=COLUMNS).to_csv(
         index=False
     ).encode("utf-8-sig")
 
@@ -61,7 +57,7 @@ def test_codebook_flags_required_missing_sentinels_and_invalid_numeric_answers()
         ["Q1"],
     )
 
-    findings = make_codebook_findings(data, codebook, header_row=2)
+    findings = answers(data, codebook, first_row=3).findings
 
     assert findings["資料列位置"].tolist() == [3, 4, 5, 6]
     assert findings["檢查項目"].tolist() == [
@@ -90,7 +86,7 @@ def test_codebook_flags_values_outside_explicit_category_set() -> None:
         ["Q1"],
     )
 
-    findings = make_codebook_findings(data, codebook)
+    findings = answers(data, codebook).findings
 
     assert findings["資料列位置"].tolist() == [4]
     assert findings.iloc[0]["題目欄位"] == "Q1"
@@ -111,7 +107,7 @@ def test_categorical_codes_keep_leading_zeroes_distinct() -> None:
         ["region_code"],
     )
 
-    findings = make_codebook_findings(data, codebook)
+    findings = answers(data, codebook).findings
 
     assert findings["資料列位置"].tolist() == [3]
 
@@ -142,7 +138,7 @@ def test_multiselect_and_configured_date_format_are_validated_explicitly() -> No
         list(data.columns),
     )
 
-    findings = make_codebook_findings(data, codebook)
+    findings = answers(data, codebook).findings
 
     assert findings["資料列位置"].tolist() == [3, 3]
     assert set(findings["題目欄位"]) == {"choices", "visit_date"}
@@ -221,7 +217,8 @@ def test_scale_diagnostics_reverse_explicitly_mapped_items() -> None:
         list(data.columns),
     )
 
-    scales, items = make_scale_diagnostics(data, codebook, list(data.columns))
+    found = review(data, codebook=codebook).scales
+    scales, items = found.reliability, found.items
 
     assert scales.loc[0, "題目數"] == 3
     assert scales.loc[0, "完整作答數"] == 4
@@ -234,7 +231,7 @@ def test_scale_diagnostics_reverse_explicitly_mapped_items() -> None:
 
 def test_header_only_template_is_a_valid_empty_codebook() -> None:
     codebook = parse_codebook(
-        (",".join(CODEBOOK_COLUMNS) + "\n").encode("utf-8-sig"),
+        (",".join(COLUMNS) + "\n").encode("utf-8-sig"),
         ["Q1"],
     )
     assert codebook.empty
