@@ -254,9 +254,9 @@
  "列號是原始檔中的第幾筆資料。": "Row numbers count the records in the file.",
  "下載待查看清單": "Download the list",
  "調整檢查門檻": "Adjust the thresholds",
- "這些題目混入了其他內容": "Items with stray content",
+ "這些題目的內容需要確認": "Please check the content of these items",
  "不符合題目設定的答案": "Answers that break an item rule",
- "只列出位置和規則，不顯示答案內容。": "Shows places and rules, never the answers.",
+ "只列出位置和規則，不顯示答案內容。超出範圍或選項的答案會留在資料檔並計入平均數，只有量表分數不計入；若要留白，請把數值填入「缺失代碼」。": "Shows places and rules, never the answers. Answers outside the range or options stay in the data files and count in the means; only scale scores leave them out. To blank a value, enter it under \"Missing codes\".",
  "題目概況": "Item overview",
  "Cronbach's alpha 是描述性指標，沒有通用的合格門檻。": "Cronbach's alpha is descriptive. There is no universal passing mark.",
  "下載分析資料包": "Download the analysis package",
@@ -366,5 +366,9 @@
  "這些題目沒有對應到欄位：{codes}": "No column was matched to: {codes}",
  "有 {count} 列沒有同意參與的紀錄，請依倫理規定處理。": "{count} rows have no record of consent. Handle them under your ethics rules.",
  "到「處理資料」匯入同一個檔案，再使用這份題目字典。": "Import the same file under \"Prepare data\", then use this codebook.",
- "無法讀取這個檔案。請確認檔案未損壞、沒有密碼，且副檔名正確。": "This file could not be read. Check that it is not damaged or password-protected and that its extension is right."
+ "無法讀取這個檔案。請確認檔案未損壞、沒有密碼，且副檔名正確。": "This file could not be read. Check that it is not damaged or password-protected and that its extension is right.",
+ "有些答案既是選項文字，也是另一個選項的代碼，因此無法分辨，目前當作選項文字。若資料登錄的是代碼，請改寫 value_codes 的選項文字，例如把「1=2」改成「1 個=2」。": "Some answers are both the wording of one option and the code of another, so they cannot be told apart; they are read as wording. If codes were entered, change the wording in value_codes, for example from 1=2 to 1 child=2.",
+ "「1{mark}3」這類答案已依匯入設定讀成小數 1.3。若這是多選題，請設 question_type=multi_select，並把「{mark}」填入 multi_select_separator。": "Answers such as 1{mark}3 were read as the decimal number 1.3, following the import settings. If this is a multiple-choice item, set question_type=multi_select and put {mark} in multi_select_separator.",
+ "依問卷的題目順序計算。沒有改過上面的選擇時，會檢查所有量尺題。": "Follows the order of the questionnaire. All rating items are checked unless you changed the selection above.",
+ "沒有可檢查的量尺題，因此沒有檢查連續相同答案。": "There are no rating items to check, so runs of identical answers in a row were not checked."
 }

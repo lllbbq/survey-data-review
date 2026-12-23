@@ -10,6 +10,7 @@ import math
 import re
 from collections.abc import Callable
 
+from ..answers import number_from
 from ..i18n import pick
 from .draft import construct_of, minutes, questions_of
 from .text import CONSENT_REQUIRED, DECISIONS, ISSUES
@@ -71,6 +72,9 @@ OPT_OUT = re.compile(
     re.IGNORECASE,
 )
 NONE_OF = re.compile(r"없음|없다|해당\s?없|以上皆非|都沒有|都没有|以上都不|無$|无$|\bnone\b", re.IGNORECASE)
+# Words after the lower end of a range, and those that leave the end itself out
+BEYOND = r"초과|超過|超过|more than|\bover\b|above"
+FROM = rf"이상|以上|or more|or older|{BEYOND}"
 COMMON_SHORT = {"TV", "PC", "AI", "IT", "OK", "SNS", "USB", "ID", "CEO", "DVD"}
 # severity, code, place in the draft, and the values that the message needs
 Add = Callable[..., None]
@@ -84,9 +88,12 @@ def _interval(label: str) -> tuple[float, float] | None:
     text = label.replace(",", "")
     exclusive = re.search(r"미만|未滿|未满|不到|less than|under|below", text, re.IGNORECASE)
     pair = re.search(r"(\d+(?:\.\d+)?)[^\d]{0,6}?(?:-|~|～|–|—|至|到|에서|\bto\b)[^\d]{0,4}(\d+(?:\.\d+)?)", text)
+    # Or in words: "100만원 이상 200만원 미만", "20 or more but less than 30".
+    pair = pair or re.fullmatch(rf"\D*(\d+(?:\.\d+)?)(?=\D*(?:{FROM}))\D*(\d+(?:\.\d+)?)\D*", text, re.IGNORECASE)
     if pair:
         low, high = float(pair[1]), float(pair[2])
-        return (low, high - 1 if exclusive else high) if low < high else None
+        beyond = re.search(BEYOND, text[:pair.start(2)], re.IGNORECASE)
+        return (low + 1 if beyond else low, high - 1 if exclusive else high) if low < high else None
     single = re.search(r"\d+(?:\.\d+)?", text)
     if not single:
         return None
@@ -95,7 +102,7 @@ def _interval(label: str) -> tuple[float, float] | None:
         return -math.inf, value - 1
     if re.search(r"이하|以下|or less|or younger|or fewer|up to", text, re.IGNORECASE):
         return -math.inf, value
-    if re.search(r"초과|超過|超过|more than|\bover\b|above", text, re.IGNORECASE):
+    if re.search(BEYOND, text, re.IGNORECASE):
         return value + 1, math.inf
     if re.search(r"이상|以上|or more|or older|\+", text, re.IGNORECASE):
         return value, math.inf
@@ -227,6 +234,12 @@ def _check_options(question: dict, add: Add) -> None:
     if question["type"] in {"single", "multi"}:
         for kind, value in _range_issues(question["options"]):
             add("warning", kind, question["code"], value=value)
+    codes = {option["code"] for option in question["options"]}
+    for option in question["options"]:
+        # Such as code 2 for the wording "1", while 1 stands for "0".
+        if (number := number_from(option["label"])) is not None and number != option["code"] and number in codes:
+            add("error", "number_codes", question["code"], value=option["label"])
+            break
     if question["type"] == "multi":
         if not any(map(NONE_OF.search, labels)):
             add("hint", "multi_none", question["code"])

@@ -9,6 +9,6 @@ const form={setDescription(){return form},setCollectEmail(){return form},setProg
  addCheckboxItem:()=>item('cb',choice), addPageBreakItem:()=>item('page',()=>({})), addParagraphTextItem:()=>item('para',()=>({})), addDateItem:()=>item('date',()=>({})),
  addTextItem:()=>item('text',(it,s)=>({setValidation(v){chk(v.built,'validation');it.validation=v;return s()}})),
  addScaleItem:()=>item('scale',(it,s)=>({setBounds(l,u){chk([0,1].includes(l)&&u>=3&&u<=10,'bounds');it.bounds=[l,u];return s()},setLabels(a,b){it.labels=[a,b];return s()}}))};
-const FormApp={create(t){chk(t,'t');return form},PageNavigationType:{SUBMIT:'SUBMIT'},createTextValidation(){const v={requireNumber(){return v},requireNumberBetween(a,b){chk(a<=b,'range');v.r=[a,b];return v},build(){return {built:true,...v}}};return v}};
+const FormApp={create(t){chk(t,'t');return form},PageNavigationType:{SUBMIT:'SUBMIT'},createTextValidation(){const v={requireNumber(){return v},requireNumberGreaterThanOrEqualTo(a){chk(typeof a==='number','low');v.r=[a,null];return v},requireNumberLessThanOrEqualTo(b){chk(typeof b==='number','high');v.r=[null,b];return v},requireNumberBetween(a,b){chk(a<=b,'range');v.r=[a,b];return v},build(){return {built:true,...v}}};return v}};
 vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8')+'\ncreateQuestionnaire();',{FormApp,Logger:{log:x=>log.push(x)}});
 console.log(JSON.stringify({accepting,items}));

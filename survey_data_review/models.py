@@ -151,6 +151,61 @@ def _text(value: object, field: str, required: bool = True) -> str:
     return value.strip()
 
 
+def _choice(value: object, known: dict[str, object], field: str) -> str:
+    if not isinstance(value, str) or value not in known:
+        raise ModelError(f"{field}: " + " | ".join(known))
+    return value
+
+
+def _entries(raw: dict, field: str, keys: set[str]) -> list[tuple[str, dict]]:
+    """The entries of one list, each with a name for its place."""
+    found = [(f"{field}[{number}]", entry) for number, entry in enumerate(raw.get(field, []), start=1)]
+    for where, entry in found:
+        if not isinstance(entry, dict) or set(entry) - keys:
+            raise ModelError(where)
+    return found
+
+
+def _constructs(raw: dict, data_columns: list[str]) -> list[dict[str, object]]:
+    constructs = []
+    for where, entry in _entries(raw, "constructs", {"name", "role", "items"}):
+        role, items = _choice(entry.get("role"), ROLES, f"{where}.role"), entry.get("items", [])
+        if not isinstance(items, list) or not items:
+            raise ModelError(f"{where}.items")
+        if missing := [str(item) for item in items if item not in data_columns]:
+            raise ModelError(f"{where}.items: {', '.join(missing)}")
+        name = " ".join(_text(entry.get("name"), f"{where}.name").split())
+        constructs.append({"name": name, "role": role, "items": list(dict.fromkeys(items))})
+    if len({entry["name"] for entry in constructs}) != len(constructs):
+        raise ModelError("constructs: duplicate name")
+    return constructs
+
+
+def _paths(raw: dict, names: list[str]) -> list[dict[str, object]]:
+    paths = []
+    for where, entry in _entries(raw, "paths", {"from", "to", "moderator", "hypothesis"}):
+        for field in ("from", "to", "moderator"):
+            if entry.get(field) not in names and (field != "moderator" or entry.get(field) is not None):
+                raise ModelError(f"{where}.{field}")
+        if entry["from"] == entry["to"]:
+            raise ModelError(where)
+        paths.append({
+            "from": entry["from"], "to": entry["to"], "moderator": entry.get("moderator"),
+            "hypothesis": _text(entry.get("hypothesis"), f"{where}.hypothesis", False),
+        })
+    return paths
+
+
+def _check_type(kind: str, constructs: list[dict[str, object]], paths: list[dict[str, object]]) -> None:
+    """Whether the model holds what its type is about."""
+    if lacking := NEEDED.get(kind, set()) - {entry["role"] for entry in constructs}:
+        raise ModelError(f"type {kind}: role {', '.join(sorted(lacking))}")
+    if kind in {"moderation", "moderated_mediation"} and not any(path["moderator"] for path in paths):
+        raise ModelError(f"type {kind}: paths.moderator")
+    if kind == "path_or_sem" and not paths:
+        raise ModelError(f"type {kind}: paths")
+
+
 def parse(content: bytes, data_columns: list[str]) -> dict[str, object]:
     """Check a model file and return it in one fixed form."""
     try:
@@ -159,79 +214,23 @@ def parse(content: bytes, data_columns: list[str]) -> dict[str, object]:
         raise ModelError("JSON") from None
     if not isinstance(raw, dict):
         raise ModelError("JSON object")
-    unknown = sorted(set(raw) - set(TEMPLATE))
-    if unknown:
+    if unknown := sorted(set(raw) - set(TEMPLATE)):
         raise ModelError(", ".join(unknown))
-    kind = raw.get("type")
-    if kind not in TYPES:
-        raise ModelError("type: " + " | ".join(TYPES))
-    if raw.get("confidence", "low") not in CONFIDENCE:
-        raise ModelError("confidence: " + " | ".join(CONFIDENCE))
+    kind = _choice(raw.get("type"), TYPES, "type")
+    confidence = _choice(raw.get("confidence", "low"), CONFIDENCE, "confidence")
     for field in ("constructs", "paths", "alternatives"):
         if not isinstance(raw.get(field, []), list):
             raise ModelError(field)
-
-    constructs: list[dict[str, object]] = []
-    for number, entry in enumerate(raw.get("constructs", []), start=1):
-        where = f"constructs[{number}]"
-        if not isinstance(entry, dict) or set(entry) - {"name", "role", "items"}:
-            raise ModelError(where)
-        role = entry.get("role")
-        if role not in ROLES:
-            raise ModelError(f"{where}.role: " + " | ".join(ROLES))
-        items = entry.get("items", [])
-        if not isinstance(items, list) or not items:
-            raise ModelError(f"{where}.items")
-        missing = [str(item) for item in items if item not in data_columns]
-        if missing:
-            raise ModelError(f"{where}.items: {', '.join(missing)}")
-        constructs.append(
-            {
-                "name": " ".join(_text(entry.get("name"), f"{where}.name").split()),
-                "role": role,
-                "items": list(dict.fromkeys(items)),
-            }
-        )
-    names = [entry["name"] for entry in constructs]
-    if len(set(names)) != len(names):
-        raise ModelError("constructs: duplicate name")
-
-    paths: list[dict[str, object]] = []
-    for number, entry in enumerate(raw.get("paths", []), start=1):
-        where = f"paths[{number}]"
-        if not isinstance(entry, dict) or set(entry) - {"from", "to", "moderator", "hypothesis"}:
-            raise ModelError(where)
-        for field in ("from", "to", "moderator"):
-            if entry.get(field) not in names and not (
-                field == "moderator" and entry.get(field) is None
-            ):
-                raise ModelError(f"{where}.{field}")
-        if entry["from"] == entry["to"]:
-            raise ModelError(where)
-        paths.append(
-            {
-                "from": entry["from"], "to": entry["to"], "moderator": entry.get("moderator"),
-                "hypothesis": _text(entry.get("hypothesis"), f"{where}.hypothesis", False),
-            }
-        )
-    lacking = NEEDED.get(kind, set()) - {entry["role"] for entry in constructs}
-    if lacking:
-        raise ModelError(f"type {kind}: role {', '.join(sorted(lacking))}")
-    if kind in {"moderation", "moderated_mediation"} and not any(
-        path["moderator"] for path in paths
-    ):
-        raise ModelError(f"type {kind}: paths.moderator")
-    if kind == "path_or_sem" and not paths:
-        raise ModelError(f"type {kind}: paths")
+    constructs = _constructs(raw, data_columns)
+    paths = _paths(raw, [entry["name"] for entry in constructs])
+    _check_type(kind, constructs, paths)
     return {
         "type": kind,
         "constructs": constructs,
         "paths": paths,
-        "confidence": raw.get("confidence", "low"),
+        "confidence": confidence,
         "reasoning": _text(raw.get("reasoning"), "reasoning"),
-        "alternatives": [
-            _text(item, "alternatives") for item in raw.get("alternatives", [])
-        ],
+        "alternatives": [_text(item, "alternatives") for item in raw.get("alternatives", [])],
     }
 
 

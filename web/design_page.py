@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import re
 
 import pandas as pd
 import streamlit as st
@@ -45,6 +46,7 @@ AGREEMENT = {
 WORDS = (
     "code", "section", "text", "scale", "options", "construct", "source_scale", "citation", "source_url", "asked_if", "note",
 )
+WHOLE = re.compile(r"-?[0-9]+")
 SOURCE_FIELDS = ("match", "source_scale", "citation", "source_url", "permission", "note")
 FLAGS = ("required", "reverse", "sensitive")
 BASIC = ("code", "section", "text", "type", "scale", "options", "construct", "reverse", "required")
@@ -104,13 +106,30 @@ def whole(value: float) -> float | int | None:
 
 def coded(text: str) -> list[dict[str, object]]:
     """Options as typed: ``1=yes | 2=no``, or only the words, which are numbered in order."""
-    found = []
-    for number, part in enumerate(listed(text), start=1):
+    parts, typed = [], []
+    for part in listed(text):
         code, mark, label = part.partition("=")
-        if mark and code.strip().lstrip("-").isdigit():
-            number, part = int(code), label.strip()
-        found.append({"code": number, "label": part.rstrip("＿_").strip(), "open": part.endswith(("_", "＿"))})
-    return found
+        typed.append(int(code) if mark and WHOLE.fullmatch(code.strip()) else None)
+        parts.append(part if typed[-1] is None else label.strip())
+    labels = [part.rstrip("＿_").strip() for part in parts]
+    codes = [number if code is None else code for number, code in enumerate(typed, start=1)]
+    if not any(code is not None for code in typed) and any(map(WHOLE.fullmatch, labels)):
+        codes = numbered(labels)
+    return [
+        {"code": code, "label": label, "open": part.endswith(("_", "＿"))} for code, label, part in zip(codes, labels, parts)
+    ]
+
+
+def numbered(labels: list[str]) -> list[int]:
+    """Codes for options such as ``None | 1 | 2 | 3 or more``: a number stands for itself."""
+    codes = [int(label) if WHOLE.fullmatch(label) else None for label in labels]
+    first = next(place for place, code in enumerate(codes) if code is not None)
+    for place, code in enumerate(codes):
+        if code is None:
+            wanted = codes[place - 1] + 1 if place > first else codes[first] - first + place
+            taken = [code for code in codes if code is not None]
+            codes[place] = wanted if wanted >= 0 and wanted not in taken else max(taken) + 1
+    return codes
 
 
 def written(options: list[dict[str, object]]) -> str:
@@ -148,7 +167,7 @@ def draft(questions: pd.DataFrame, scales: pd.DataFrame, roles: dict[str, str]) 
             target, _, codes = row["asked_if"].partition("=")
             entry["show_if"] = {
                 "question": target.strip(),
-                "any_of": [int(part) if part.strip().isdigit() else part.strip() for part in codes.split(",")],
+                "any_of": [int(part) if WHOLE.fullmatch(part.strip()) else part.strip() for part in codes.split(",")],
             }
         sections.setdefault(current, []).append(entry)
         if row["construct"]:

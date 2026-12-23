@@ -122,7 +122,7 @@ def _dictionary(review: Review, variables: list[Variable]) -> list[dict[str, str
 
 
 def _shown(value: object) -> str:
-    return f"{value:g}" if isinstance(value, (int, float)) else str(value)
+    return codebook.shown(value) if isinstance(value, (int, float)) else str(value)
 
 
 def _value_label_table(variables: list[Variable]) -> pd.DataFrame:
@@ -165,7 +165,7 @@ def _spss_syntax(variables: list[Variable], one_line: pd.DataFrame) -> bytes:
         formats.append((variable.name, "F40.10" if variable.numeric else f"A{width}"))
         if variable.fitting_labels and width <= LABELLED_TEXT_BYTES:
             labels.append((variable.name, {
-                f"{value:g}" if variable.numeric else scripts.quoted(value): text
+                codebook.shown(value) if variable.numeric else scripts.quoted(value): text
                 for value, text in variable.fitting_labels.items()
             }))
     return scripts.spss(
@@ -189,7 +189,7 @@ def _transformation_log(review: Review, variables: list[Variable]) -> pd.DataFra
         if spec:
             rows += _item_steps(answers, variable, spec)
             if made := turned.get(variable.source):
-                formula = f"{spec['min_value']:g} + {spec['max_value']:g} - {variable.name}"
+                formula = f"{_shown(spec['min_value'])} + {_shown(spec['max_value'])} - {variable.name}"
                 rows.append((made.name, variable.source, "reverse_scored", int(made.values.notna().sum()), formula))
     for item in dict.fromkeys(variable.source for variable in by_role["choice"]):
         parts = [variable for variable in by_role["choice"] if variable.source == item]

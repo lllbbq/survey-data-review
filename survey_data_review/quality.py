@@ -17,7 +17,9 @@ from .answers import to_number
 from .reading import Survey
 
 MINIMUM_ROWS = 30
-PAIR_LIMIT = 3000
+# Everybody is compared with everybody among this many responses in a row; larger files are compared in parts.
+PAIR_LIMIT = 10_000
+TEXT_LIMIT = 5000
 PERMUTATIONS = 40
 LEVELS = ("insufficient", "low", "moderate", "high")
 OPEN_QUESTION = re.compile(
@@ -118,7 +120,22 @@ def _signal(code: str, strength: str, value: object, rows: list[int] | None = No
     }
 
 
-def _copies(rating: pd.DataFrame) -> list[dict]:
+def _parts(count: int, limit: int) -> list[slice]:
+    return [slice(start, start + limit) for start in range(0, count, limit)]
+
+
+def _closest(matrix: np.ndarray) -> np.ndarray:
+    """For each row, the largest share of answers that it has in common with another row."""
+    marks = np.concatenate([matrix == value for value in np.unique(matrix)], axis=1).astype(np.float32)
+    best = np.zeros(len(matrix))
+    for part in _parts(len(matrix), 500):
+        same = marks[part] @ marks.T
+        same[np.arange(len(same)), np.arange(part.start, part.start + len(same))] = 0
+        best[part] = same.max(axis=1)
+    return best / matrix.shape[1]
+
+
+def _copies(rating: pd.DataFrame, partly: dict[str, int]) -> list[dict]:
     complete = rating.dropna()
     # Flat response styles match each other without any copying.
     values = complete.to_numpy()
@@ -139,15 +156,13 @@ def _copies(rating: pd.DataFrame) -> list[dict]:
                 [int(row) for row in varied.index[copied]],
             )
         )
-    rest = varied[~copied].iloc[:PAIR_LIMIT]
+    rest = varied[~copied]
     width = rest.shape[1]
     if width >= 15 and len(rest) >= MINIMUM_ROWS:
         matrix = rest.to_numpy()
-        best = np.zeros(len(matrix))
-        for position, row in enumerate(matrix):
-            same = (matrix == row).mean(axis=1)
-            same[position] = 0
-            best[position] = same.max()
+        best = np.concatenate([_closest(matrix[part]) for part in _parts(len(matrix), PAIR_LIMIT)])
+        if len(matrix) > PAIR_LIMIT:
+            partly["rating_answers"] = PAIR_LIMIT
         # Compare with this survey's own usual similarity, not a fixed cut-off alone.
         middle = float(np.median(best))
         spread = float(np.median(np.abs(best - middle))) * 1.4826
@@ -197,7 +212,7 @@ def _structure(rating: pd.DataFrame) -> list[dict]:
 
 def _alike(grams: list[set[str]], share: float = 0.7) -> list[int]:
     """Positions whose text shares at least this much with some other text."""
-    buckets = 4096
+    buckets = 2048
     marks = np.zeros((len(grams), buckets), dtype=np.float32)
     for place, pieces in enumerate(grams):
         marks[place, [zlib.crc32(piece.encode()) % buckets for piece in pieces]] = 1
@@ -208,7 +223,7 @@ def _alike(grams: list[set[str]], share: float = 0.7) -> list[int]:
         rough = common / (sizes[start:start + 500, None] + sizes[None, :] - common)
         rough[np.arange(len(rough)), np.arange(start, start + len(rough))] = 0
         # Buckets can collide, so confirm the closest few on the real pieces.
-        nearest = np.argsort(-rough, axis=1)[:, :3]
+        nearest = np.argpartition(-rough, min(3, len(grams) - 1), axis=1)[:, :3]
         for row, others in enumerate(nearest):
             own = grams[start + row]
             for other in others:
@@ -219,7 +234,7 @@ def _alike(grams: list[set[str]], share: float = 0.7) -> list[int]:
     return sorted(found)
 
 
-def _open_text(survey: Survey, names: list[str]) -> list[dict]:
+def _open_text(survey: Survey, names: list[str], partly: dict[str, int]) -> list[dict]:
     phrases: list[int] = []
     repeated: set[int] = set()
     answered = 0
@@ -227,15 +242,19 @@ def _open_text(survey: Survey, names: list[str]) -> list[dict]:
         text = survey.frame[name].dropna().astype(str).str.strip()
         phrases += [int(row) for row in text.index[text.str.contains(AI_PHRASES)]]
         # Short replies such as "none" repeat in any survey.
-        long = text[text.str.len() >= 15].iloc[:PAIR_LIMIT]
+        long = text[text.str.len() >= 15].str.lower().str.replace(r"\s+", " ", regex=True)
         answered += len(long)
         if len(long) < 5:
             continue
-        grams = [
-            {word[i:i + 3] for i in range(len(word) - 2)}
-            for word in long.str.lower().str.replace(r"\s+", " ", regex=True)
-        ]
-        repeated |= {int(long.index[place]) for place in _alike(grams)}
+        repeated |= set(map(int, long.index[long.duplicated(keep=False)]))
+        # Exact copies are found; what is left to compare are the different texts.
+        texts = long.drop_duplicates()
+        for part in _parts(len(texts), TEXT_LIMIT):
+            chosen = texts.iloc[part]
+            grams = [{word[i:i + 3] for i in range(len(word) - 2)} for word in chosen]
+            repeated |= {int(chosen.index[place]) for place in _alike(grams)}
+        if len(texts) > TEXT_LIMIT:
+            partly["open_text"] = TEXT_LIMIT
     found = []
     if phrases:
         found.append(
@@ -337,15 +356,16 @@ def analyze(survey: Survey) -> dict[str, object]:
     signals: list[dict] = []
     checked: list[str] = []
     skipped: list[str] = []
+    partly: dict[str, int] = {}
     if len(rating.dropna()) >= MINIMUM_ROWS and rating.shape[1] >= 6:
         checked.append("rating_answers")
-        signals += _copies(rating) + _structure(rating)
+        signals += _copies(rating, partly) + _structure(rating)
     else:
         skipped.append("rating_answers")
     long_answers = sum(
         int(survey.frame[name].dropna().astype(str).str.len().ge(15).sum()) for name in open_text
     )
-    signals += _open_text(survey, open_text)
+    signals += _open_text(survey, open_text, partly)
     (checked if long_answers >= 10 else skipped).append("open_text")
     timing, timing_checked = _timing(survey, by_role, len(by_role.get("item", [])))
     signals += timing
@@ -360,4 +380,5 @@ def analyze(survey: Survey) -> dict[str, object]:
         "signals": signals,
         "checked": checked,
         "not_checked": skipped,
+        "partly_checked": partly,
     }

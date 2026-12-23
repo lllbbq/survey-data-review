@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 
 from .answers import CONTACT_DETAIL, Answers, split_choices, value_labels
-from .codebook import CATEGORIES, listed
+from .codebook import CATEGORIES, listed, shown
 from .i18n import Message
 from .reading import is_numeric
 
@@ -86,7 +86,7 @@ def _number_counts(answered: pd.Series, labels: dict[object, str]) -> Counts:
     if answered.nunique() > 30 or answered.abs().ge(1e7).any():
         return []
     return [
-        (f"{value:g}（{labels[value]}）" if labels.get(value) else str(value), int(count))
+        (f"{shown(float(value))}（{labels[value]}）" if labels.get(value) else str(value), int(count))
         for value, count in answered.value_counts().sort_index().items()
     ]
 
@@ -112,11 +112,11 @@ def text_counts(answered: pd.Series, spec: dict[str, object] | None = None) -> C
     if kind == "multi_select" and (separator := str(spec["multi_select_separator"])):
         choices = [part for value in text for part in split_choices(value, separator, allowed)]
         text = pd.Series(choices, dtype="string")
-    shown: Counts = []
+    listing: Counts = []
     hidden = {HIDDEN_UNLISTED if allowed else HIDDEN_ONCE: 0, HIDDEN_CONTACT: 0}
     for value, count in text.value_counts().items():
         if value in allowed or (not allowed and count > 1 and not CONTACT_DETAIL.search(value)):
-            shown.append((str(value), int(count)))
+            listing.append((str(value), int(count)))
         else:
             hidden[HIDDEN_CONTACT if CONTACT_DETAIL.search(value) else [*hidden][0]] += int(count)
-    return shown + [(message, count) for message, count in hidden.items() if count]
+    return listing + [(message, count) for message, count in hidden.items() if count]

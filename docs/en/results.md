@@ -16,12 +16,17 @@
 
 **Identical answers.** Scales with six or more items are checked one by one. Shorter scales are checked together with the other rating items, because many real respondents answer three or four related items alike. With fewer than six rating items in all, the check is off unless you name the items.
 
+**Long run.** The items are taken in the order of the file, so a run means neighboring questions.
+
 **Completion time.** Seconds, `2:05`, `1:02:05`, `123秒`, and `3분 10초` are understood, as are a start and an end time. The page starts with half the median as a limit; adjust it to the length of your questionnaire.
 
 > [!IMPORTANT]
 > There is no universal threshold. Identical answers can be honest, and equal answers do not prove that one person answered twice.
 
 Separately from the marked responses, the tool lists **answers that break an item rule** and **items with stray content**, such as text in a numeric item.
+
+> [!IMPORTANT]
+> An answer outside the range or the options, such as 55 on a 1–5 scale, stays in the analysis files and counts in the mean. Only scale scores leave it out. To blank it, add the value to `missing_codes`.
 
 ## What the package contains
 

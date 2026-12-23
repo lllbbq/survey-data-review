@@ -38,6 +38,11 @@ def usable_name(name: str) -> bool:
     return bool(SHORT_NAME.fullmatch(name)) and name.casefold() not in RESERVED
 
 
+def shown(value: float) -> str:
+    """A number as a person would write it, with every digit."""
+    return f"{value:.15g}"
+
+
 def listed(text: object) -> list[str]:
     """The parts of ``a|b|c``, each once."""
     return list(dict.fromkeys(part.strip() for part in str(text or "").split("|") if part.strip()))
@@ -191,5 +196,5 @@ def _check_value_codes(row: dict[str, object], need) -> None:
     )
     # Allowed options may be given as wording; from here on they are codes.
     row["allowed_values"] = "|".join(dict.fromkeys(
-        f"{lookup[plain(part)]:g}" if plain(part) in lookup else part for part in listed(row["allowed_values"])
+        shown(lookup[plain(part)]) if plain(part) in lookup else part for part in listed(row["allowed_values"])
     ))

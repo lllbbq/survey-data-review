@@ -50,7 +50,7 @@ Open the address it prints and press **Try it with sample data**.
 docker run --rm -p 127.0.0.1:8501:8501 ghcr.io/lllbbq/survey-data-review:latest
 ~~~
 
-Then open `http://localhost:8501`. The image is built for each release and can be older than the code on this page. Do not make the page reachable from an untrusted network.
+Then open `http://localhost:8501`. `latest` is the newest full release and can be older than the code on this page. Do not make the page reachable from an untrusted network.
 
 </details>
 
@@ -105,7 +105,7 @@ Before anything is written, the command lists every decision for the researcher 
 
 - **The researcher decides.** The tool marks and suggests. It never removes a response, judges it invalid, or applies a suggestion by itself.
 - **Everything can be repeated.** The same file, codebook, settings, and version give identical results.
-- **Your data stays with you.** Files are processed in memory on your computer and are not sent anywhere. The package contains individual answers, so protect it like the original.
+- **Your data stays with you.** Files are processed in memory on your computer and are not sent anywhere. Other computers cannot open the page unless you allow it. The package contains individual answers, so protect it like the original.
 
 ## Limits
 

@@ -117,7 +117,7 @@ MIDDLE = 3
 
 def plain(value: object) -> str:
     text = unicodedata.normalize("NFKC", str(value))
-    return re.sub(r"\s+", " ", text).strip().strip(".。!").casefold()
+    return re.sub(r"\s+", " ", text).strip(" .。!").casefold()
 
 
 def _positions(family: str) -> dict[str, int]:
@@ -132,7 +132,8 @@ def _positions(family: str) -> dict[str, int]:
 def number_in(value: object) -> int | None:
     """The score written in an answer such as "5점", "⑤ 매우 그렇다", or "Agree (4)"."""
     text = plain(value)
-    match = re.match(r"^(\d{1,2})(?:$|\s*(?:점|分|點|点|points?)$|\s*[.):\-]\s*\D|\s+\D)", text) or re.search(
+    # Between the number and the wording stands a mark; a second number makes it a range.
+    match = re.match(r"(\d{1,2})(?:$|\s*(?:점|分|點|点|points?)$|[\s.):~〜–—\-]+[^\d\s.):~〜–—\-])", text) or re.search(
         r"\D\((\d{1,2})\)$", text
     )
     return int(match[1]) if match and int(match[1]) <= 11 else None

@@ -5,6 +5,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+  # A release runs the same checks before its container is published.
+  workflow_call:
 
 jobs:
   test:
@@ -53,5 +55,17 @@ jobs:
         with:
           context: .
           push: false
+          load: true
+          tags: survey-data-review:test
+
+      - name: Start the container and open the page
+        run: |
+          docker run --detach --name page --publish 127.0.0.1:8501:8501 survey-data-review:test
+          for second in $(seq 40); do
+            if curl --fail --silent http://127.0.0.1:8501/_stcore/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs page
+          exit 1
 
 

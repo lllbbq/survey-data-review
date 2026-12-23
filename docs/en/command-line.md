@@ -116,6 +116,8 @@ With `--redo`, `quality` and `model` start again.
 > [!WARNING]
 > The quality check cannot tell whether an AI filled in the survey. In our trials it noticed random answers, copied rows, and batch-made data, but not simulated respondents with consistent personalities.
 
+In very large surveys, near copies are looked for within every 10,000 responses in a row, and similar texts within every 5,000. `partly_checked` says when this applies.
+
 The results are kept in `responses.csv.guides.json` beside the data. `manifest.json` names the guides that were not completed.
 
 ## Privacy and repeatability

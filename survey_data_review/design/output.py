@@ -23,6 +23,7 @@ from .text import CONSENT_FIELDS, PRINCIPLES, RESPONDENT
 
 CONSENT_CODE = "CONSENT"
 PAGE_WIDTH = 17.0  # A4 less two 2 cm margins
+LIMITS = (("low", "minimum"), ("high", "maximum"))
 CODEBOOK_TYPES = {
     "scale": "numeric", "number": "numeric", "single": "single_select", "multi": "multi_select", "text": "text", "date": "date",
 }
@@ -220,8 +221,8 @@ class _Writer:
         notes = [words[kind]] if kind in {"single", "multi"} else []
         if not question["required"]:
             notes.append(words["optional"])
-        if kind == "number" and None not in (question["minimum"], question["maximum"]):
-            notes.append(words["range"].format(low=f"{question['minimum']:g}", high=f"{question['maximum']:g}"))
+        if limits := {name: codebook.shown(question[key]) for name, key in LIMITS if question[key] is not None}:
+            notes.append(words["range" if len(limits) == 2 else "at_least" if "low" in limits else "at_most"].format(**limits))
         head = self.paragraph(f"{self.numbers[question['code']]}. {question['text']}", bold=True, keep=True)
         if not question["show_if"]:
             head.paragraph_format.space_before = Pt(8)
@@ -376,7 +377,11 @@ def _form_item(spec: dict, question: dict, numbers: dict[str, int], js) -> list[
         low, high = question["minimum"], question["maximum"]
         rule = "requireNumber()"
         if low is not None and high is not None:
-            rule = f"requireNumberBetween({low:g}, {high:g})"
+            rule = f"requireNumberBetween({codebook.shown(low)}, {codebook.shown(high)})"
+        elif low is not None:
+            rule = f"requireNumberGreaterThanOrEqualTo({codebook.shown(low)})"
+        elif high is not None:
+            rule = f"requireNumberLessThanOrEqualTo({codebook.shown(high)})"
         lines.append(f"  item.setValidation(FormApp.createTextValidation().{rule}.build());")
     return lines
 
@@ -417,7 +422,7 @@ def _answer_rules(question: dict, labelled: bool) -> dict[str, str]:
     kind, options = question["type"], question["options"]
     if kind == "number":
         ends = (("min_value", question["minimum"]), ("max_value", question["maximum"]))
-        return {name: "" if value is None else f"{value:g}" for name, value in ends}
+        return {name: "" if value is None else codebook.shown(value) for name, value in ends}
     codes = [str(option["code"]) for option in options]
     if kind == "multi":
         # Text typed into an open option cannot be listed in advance.

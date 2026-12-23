@@ -174,7 +174,7 @@ def _question(read: _Reader, raw: object, where: str, scales: dict) -> dict[str,
     }
     if kind == "scale":
         name = raw.get("scale")
-        if name not in scales:
+        if not isinstance(name, str) or name not in scales:
             read.problem(f"{where}.scale", "unknown_scale", value=name)
         else:
             question["scale"], question["options"] = name, scales[name]
@@ -192,7 +192,7 @@ def _question(read: _Reader, raw: object, where: str, scales: dict) -> dict[str,
         read.problem(f"{where}.reverse", expected="reverse only for type scale")
     answer = raw.get("attention_answer")
     if answer is not None:
-        if answer not in [option["code"] for option in question["options"]]:
+        if isinstance(answer, bool) or answer not in [option["code"] for option in question["options"]]:
             read.problem(f"{where}.attention_answer", expected="one of the option codes")
         question["attention_answer"] = answer
     source = raw.get("source")
@@ -218,13 +218,14 @@ def _condition(read: _Reader, raw: object, where: str, earlier: dict) -> dict | 
     if raw is None:
         return None
     raw = read.mapping(raw, where, ("question", "any_of"))
-    target = earlier.get(raw.get("question"))
+    asked = raw.get("question")
+    target = earlier.get(asked) if isinstance(asked, str) else None
     codes = raw.get("any_of")
     known = {option["code"] for option in target["options"]} if target else set()
     if not known or not isinstance(codes, list) or not codes or not set(map(str, codes)) <= set(map(str, known)):
         read.problem(where, "bad_condition")
         return None
-    return {"question": raw["question"], "any_of": codes}
+    return {"question": asked, "any_of": codes}
 
 
 def parse(content: bytes) -> tuple[dict | None, list[dict[str, object]]]:

@@ -12,8 +12,8 @@ import streamlit as st
 
 from survey_data_review import inspection
 from survey_data_review.answers import FINDING_COLUMNS, Answers
-from survey_data_review.checks import LONG_SCALE, suggest_rating_items
-from survey_data_review.codebook import COLUMNS, parse_codebook, read_value_codes
+from survey_data_review.checks import straightline_groups, suggest_rating_items
+from survey_data_review.codebook import COLUMNS, parse_codebook, read_value_codes, shown
 from survey_data_review.files import csv_export, zip_files
 from survey_data_review.i18n import Message, Problem, localize_frame, told
 from survey_data_review.package import VerificationError, add_verification, as_json, package_files
@@ -49,24 +49,33 @@ MAP_SIZE = 1000
 DELIMITER_NAMES = {
     "auto": "自動偵測", "comma": "逗號 ,", "tab": "定位點 Tab", "semicolon": "分號 ;", "pipe": "直線 |",
 }
+IMPORT_DEFAULTS = {
+    "header-row": 1, "header-rows": 1, "encoding": "auto", "delimiter": "auto", "decimal-mark": ".", "thousands-mark": "none",
+}
 THOUSANDS_NAMES = {"none": "不使用", "comma": "逗號 ,", "period": "句點 .", "space": "空白"}
 
 
 # Step 1: import
 
 
-def import_settings(page: Page, extension: str, content: bytes, name: str) -> ImportOptions:
-    options = ImportOptions()
+def import_settings(page: Page, name: str, content: bytes, digest: str) -> ImportOptions:
+    options, extension, state = ImportOptions(), extension_of(name), st.session_state
     t = page.t
+    sheets = list_sheets(name, content) if extension in SHEET_ENGINES else []
+    if state.get("_imported") != (name, digest):
+        # Settings belong to one file: two header rows would hide the first response of the next.
+        state["_imported"] = (name, digest)
+        state["sheet"] = sheets[0] if sheets else None
+        for key, usual in IMPORT_DEFAULTS.items():
+            state[key] = usual
     if extension in SHEET_ENGINES:
-        sheets = list_sheets(name, content)
         if not sheets:
             raise Problem("這個試算表沒有可讀取的工作表。")
         options.sheet = st.selectbox(t("工作表"), sheets, key="sheet")
     first, second = st.columns(2)
     options.header_row = int(
         first.number_input(
-            t("欄位名稱在第幾列"), 1, 1000, 1, key="header-row",
+            t("欄位名稱在第幾列"), 1, 1000, key="header-row",
             help=t("以試算表顯示的列號為準，空白列也要計入。"),
         )
     )
@@ -118,15 +127,16 @@ def import_step(page: Page, steps: Steps) -> tuple[Survey, str] | None:
     if file is None:
         return None
     name, content = file
+    digest = hashlib.sha256(content).hexdigest()
 
     result = st.container()
     with st.expander(t("內容不對？調整匯入設定"), key="import-settings"):
         try:
-            options = import_settings(page, extension_of(name), content, name)
+            options = import_settings(page, name, content, digest)
         except Exception as exc:
             result.error(t("無法讀取資料：{reason}", reason=page.reason(exc)))
             return None
-    key = hashlib.sha256(content + repr((name, options)).encode()).hexdigest()
+    key = hashlib.sha256(repr((digest, name, options)).encode()).hexdigest()
     with result:
         try:
             survey: Survey = remember("survey", key, lambda: read_survey(name, content, options))
@@ -199,7 +209,7 @@ def codebook_csv(table: pd.DataFrame, leave_out: str | None) -> bytes:
         if field in FLAGS:
             book[field] = values.map(lambda value: "true" if value is True or value == 1 else "")
         elif field in NUMBERS:
-            book[field] = values.map(lambda value: "" if pd.isna(value) else f"{float(value):g}")
+            book[field] = values.map(lambda value: "" if pd.isna(value) else shown(float(value)))
         else:
             book[field] = values.map(lambda value: "" if pd.isna(value) else str(value))
     return csv_export(book)
@@ -216,7 +226,7 @@ def contents(page: Page, columns: list[dict[str, object]]) -> list[str]:
         if role in ROLES:
             told.append(page.t(ROLES[role]))
         elif span and span["minimum"] is not None:
-            told.append(f"{span['minimum']:g}–{span['maximum']:g}")
+            told.append(f"{shown(span['minimum'])}–{shown(span['maximum'])}")
         elif answers:
             told.append(", ".join(answers[:4]) + (" …" if len(answers) > 4 else ""))
         else:
@@ -299,7 +309,7 @@ def ladder(codes: dict[str, float]) -> str:
     for word, code in codes.items():
         steps.setdefault(code, []).append(word)
     cells = "".join(
-        f"<li><i>{code:g}</i><span>{html.escape(' / '.join(words))}</span></li>"
+        f"<li><i>{shown(code)}</i><span>{html.escape(' / '.join(words))}</span></li>"
         for code, words in sorted(steps.items())
     )
     return f'<ol class="ladder">{cells}</ol>'
@@ -369,12 +379,12 @@ def items_step(
 
     suggestions(page, columns, state["table-now"])
     more = st.toggle(t("顯示更多欄位"), key="more-columns", on_change=commit)
-    shown = state["table"].assign(content=contents(page, columns))
+    table = state["table"].assign(content=contents(page, columns))
     order = [*BASIC, *(MORE if more else ())]
     edited = st.data_editor(
-        shown[[*BASIC, *MORE]], key=f"table-{state['table-version']}", hide_index=True, width="stretch",
+        table[[*BASIC, *MORE]], key=f"table-{state['table-version']}", hide_index=True, width="stretch",
         column_order=order, column_config=table_columns(page), num_rows="fixed", placeholder="",
-        height=min(35 * (len(shown) + 1) + 3, 635),
+        height=min(35 * (len(table) + 1) + 3, 635),
     )
     state["table-now"] = edited.drop(columns="content")
     raw = codebook_csv(state["table-now"], id_column)
@@ -417,16 +427,20 @@ def check_settings(
         options.missing_threshold = st.slider(
             t("缺失達多少比例時標記（%）"), 1, 100, 20, key="missing-threshold"
         )
-        suggested = suggest_rating_items(answers.prepared, items)
-        enough = len(suggested) >= LONG_SCALE
-        options.rating_items = st.multiselect(
-            t("用於檢查相同作答的量尺題"), items, default=suggested if enough else [],
-            key="rating-items-" + hashlib.md5("|".join([*items, "", *suggested]).encode()).hexdigest()[:8],
+        # Shown are the items that are checked unless a person chooses others.
+        groups = straightline_groups(items, suggest_rating_items(answers.prepared, items), answers.specs)
+        usual = [item for item in items if any(item in members for members in groups.values())]
+        chosen = st.multiselect(
+            t("用於檢查相同作答的量尺題"), items, default=usual,
+            key="rating-items-" + hashlib.md5("|".join([*items, "", *usual]).encode()).hexdigest()[:8],
             help=t("少於 6 題時，真人也常選相同答案，因此預設不檢查。"),
         )
+        # Left as they are, the page and the command line give the same result.
+        options.rating_items = None if set(chosen) == set(usual) else chosen
         options.run_threshold = int(
             st.number_input(
-                t("連續相同答案達幾題時標記（0 為不檢查）"), 0, 1000, 0, key="run-threshold"
+                t("連續相同答案達幾題時標記（0 為不檢查）"), 0, 1000, 0, key="run-threshold",
+                help=t("依問卷的題目順序計算。沒有改過上面的選擇時，會檢查所有量尺題。"),
             )
         )
     with right:
@@ -514,15 +528,17 @@ def check_step(
             st.download_button(
                 t("下載待查看清單"), csv_file(page, review.flags), "review_flags.csv", "text/csv", key="download-flags"
             )
+        if options.run_threshold and not review.settings["longest_run_items"]:
+            st.warning(t("沒有可檢查的量尺題，因此沒有檢查連續相同答案。"))
         if durations is not None and durations.isna().any():
             st.warning(t("有 {count} 列的作答時間無法讀取或為空白，未檢查這些列。", count=f"{int(durations.isna().sum()):,}"))
 
     if len(review.notices):
-        st.subheader(t("這些題目混入了其他內容"))
+        st.subheader(t("這些題目的內容需要確認"))
         page.table(review.notices)
     if len(review.findings):
         st.subheader(t("不符合題目設定的答案"))
-        st.caption(t("只列出位置和規則，不顯示答案內容。"))
+        st.caption(t("只列出位置和規則，不顯示答案內容。超出範圍或選項的答案會留在資料檔並計入平均數，只有量表分數不計入；若要留白，請把數值填入「缺失代碼」。"))
         page.table(review.findings[FINDING_COLUMNS])
     st.subheader(t("題目概況"))
     share = t("缺失比例 (%)")

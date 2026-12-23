@@ -229,9 +229,9 @@
  "列號是原始檔中的第幾筆資料。": "Die Zeilennummern zählen die Datensätze in der Datei.",
  "下載待查看清單": "Liste herunterladen",
  "調整檢查門檻": "Schwellenwerte anpassen",
- "這些題目混入了其他內容": "Items mit fremden Inhalten",
+ "這些題目的內容需要確認": "Bitte prüfen Sie den Inhalt dieser Fragen",
  "不符合題目設定的答案": "Antworten, die gegen eine Itemregel verstoßen",
- "只列出位置和規則，不顯示答案內容。": "Zeigt nur Stellen und Regeln, nie die Antworten.",
+ "只列出位置和規則，不顯示答案內容。超出範圍或選項的答案會留在資料檔並計入平均數，只有量表分數不計入；若要留白，請把數值填入「缺失代碼」。": "Zeigt Stellen und Regeln, nie die Antworten. Antworten außerhalb des Bereichs oder der Optionen bleiben in den Datendateien und zählen bei den Mittelwerten; nur die Skalenwerte lassen sie aus. Um einen Wert zu leeren, tragen Sie ihn unter „Fehlwerte“ ein.",
  "題目概況": "Übersicht der Items",
  "Cronbach's alpha 是描述性指標，沒有通用的合格門檻。": "Cronbach's alpha ist deskriptiv. Es gibt keinen allgemeinen Grenzwert.",
  "下載分析資料包": "Analysepaket herunterladen",
@@ -341,5 +341,9 @@
  "這些題目沒有對應到欄位：{codes}": "Keine Spalte gefunden für: {codes}",
  "有 {count} 列沒有同意參與的紀錄，請依倫理規定處理。": "{count} Zeilen haben keinen Nachweis der Einwilligung. Gehen Sie damit nach Ihren Ethikregeln um.",
  "到「處理資料」匯入同一個檔案，再使用這份題目字典。": "Importieren Sie dieselbe Datei unter „Daten aufbereiten“ und verwenden Sie dann dieses Codebuch.",
- "無法讀取這個檔案。請確認檔案未損壞、沒有密碼，且副檔名正確。": "Diese Datei konnte nicht gelesen werden. Prüfen Sie, ob sie beschädigt oder passwortgeschützt ist und ob die Endung stimmt."
+ "無法讀取這個檔案。請確認檔案未損壞、沒有密碼，且副檔名正確。": "Diese Datei konnte nicht gelesen werden. Prüfen Sie, ob sie beschädigt oder passwortgeschützt ist und ob die Endung stimmt.",
+ "有些答案既是選項文字，也是另一個選項的代碼，因此無法分辨，目前當作選項文字。若資料登錄的是代碼，請改寫 value_codes 的選項文字，例如把「1=2」改成「1 個=2」。": "Einige Antworten sind zugleich der Wortlaut einer Option und der Code einer anderen. Sie lassen sich nicht unterscheiden und werden als Wortlaut gelesen. Wurden Codes eingegeben, ändern Sie den Wortlaut in value_codes, zum Beispiel 1=2 in 1 Kind=2.",
+ "「1{mark}3」這類答案已依匯入設定讀成小數 1.3。若這是多選題，請設 question_type=multi_select，並把「{mark}」填入 multi_select_separator。": "Antworten wie 1{mark}3 wurden nach den Importeinstellungen als Dezimalzahl 1.3 gelesen. Ist dies eine Mehrfachauswahl, setzen Sie question_type=multi_select und tragen Sie {mark} in multi_select_separator ein.",
+ "依問卷的題目順序計算。沒有改過上面的選擇時，會檢查所有量尺題。": "Folgt der Reihenfolge im Fragebogen. Ohne Änderung der Auswahl oben werden alle Skalenfragen geprüft.",
+ "沒有可檢查的量尺題，因此沒有檢查連續相同答案。": "Es gibt keine Skalenfragen zu prüfen, daher wurden gleiche Antworten in Folge nicht geprüft."
 }

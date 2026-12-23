@@ -24,6 +24,8 @@ The last step separates what must be corrected from what needs your judgment. Yo
 
 ![Step 4: points to consider before the files are created](../images/design-check.png)
 
+Options without codes are numbered in order. An option worded as a number gets that number as its code, so `0 | 1 | 2 | 3 or more` becomes 0, 1, 2, and 3.
+
 The questionnaire can be written in Korean, Traditional or Simplified Chinese, or English. Check results are shown in English or Chinese.
 
 ## What you get

@@ -170,6 +170,11 @@ def render_report(name: str, part: dict, lang: str) -> str:
         lines.append(
             f"- {'資料不足，未檢查' if zh else 'Not checked, too little data'}: {names(analysis['not_checked'])}"
         )
+    for item, size in analysis.get("partly_checked", {}).items():
+        lines.append(
+            f"- {pick(PARTS[item], lang)}：回覆較多，相似程度只在每 {size:,} 份連續回覆之內比對。" if zh
+            else f"- {pick(PARTS[item], lang).capitalize()}: with this many responses, likeness was compared within every {size:,} responses in a row only."
+        )
     if answer := part.get("answer"):
         label = {
             "people": ("由真人填寫", "Answered by real people"),

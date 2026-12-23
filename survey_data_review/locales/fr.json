@@ -89,9 +89,9 @@
  "列號是原始檔中的第幾筆資料。": "Les numéros de ligne comptent les enregistrements du fichier.",
  "下載待查看清單": "Télécharger la liste",
  "調整檢查門檻": "Ajuster les seuils",
- "這些題目混入了其他內容": "Items au contenu inattendu",
+ "這些題目的內容需要確認": "Vérifiez le contenu de ces items",
  "不符合題目設定的答案": "Réponses contraires à une règle",
- "只列出位置和規則，不顯示答案內容。": "Indique les emplacements et les règles, jamais les réponses.",
+ "只列出位置和規則，不顯示答案內容。超出範圍或選項的答案會留在資料檔並計入平均數，只有量表分數不計入；若要留白，請把數值填入「缺失代碼」。": "Indique les lignes et les règles, jamais les réponses. Les réponses hors plage ou hors options restent dans les fichiers de données et comptent dans les moyennes ; seuls les scores d'échelle les excluent. Pour vider une valeur, saisissez-la dans « Codes manquants ».",
  "題目概況": "Aperçu des items",
  "Cronbach's alpha 是描述性指標，沒有通用的合格門檻。": "L'alpha de Cronbach est descriptif. Il n'existe pas de seuil universel.",
  "下載分析資料包": "Télécharger le dossier d'analyse",
@@ -341,5 +341,9 @@
  "未選": "non choisi",
  "已選": "choisi",
  "已回答的量尺題均為相同答案": "Même réponse à tous les items d'évaluation répondus",
- "無法讀取這個檔案。請確認檔案未損壞、沒有密碼，且副檔名正確。": "Ce fichier n'a pas pu être lu. Vérifiez qu'il n'est ni endommagé ni protégé par un mot de passe et que son extension est correcte."
+ "無法讀取這個檔案。請確認檔案未損壞、沒有密碼，且副檔名正確。": "Ce fichier n'a pas pu être lu. Vérifiez qu'il n'est ni endommagé ni protégé par un mot de passe et que son extension est correcte.",
+ "有些答案既是選項文字，也是另一個選項的代碼，因此無法分辨，目前當作選項文字。若資料登錄的是代碼，請改寫 value_codes 的選項文字，例如把「1=2」改成「1 個=2」。": "Certaines réponses sont à la fois le libellé d'une option et le code d'une autre ; impossible de les distinguer, elles sont donc lues comme libellés. Si des codes ont été saisis, modifiez le libellé dans value_codes, par exemple 1=2 en 1 enfant=2.",
+ "「1{mark}3」這類答案已依匯入設定讀成小數 1.3。若這是多選題，請設 question_type=multi_select，並把「{mark}」填入 multi_select_separator。": "Les réponses comme 1{mark}3 ont été lues comme le nombre décimal 1.3, selon les réglages d'importation. S'il s'agit d'une question à choix multiples, indiquez question_type=multi_select et {mark} dans multi_select_separator.",
+ "依問卷的題目順序計算。沒有改過上面的選擇時，會檢查所有量尺題。": "Suit l'ordre du questionnaire. Si vous ne modifiez pas la sélection ci-dessus, tous les items d'échelle sont vérifiés.",
+ "沒有可檢查的量尺題，因此沒有檢查連續相同答案。": "Aucun item d'échelle à vérifier : les réponses identiques consécutives n'ont pas été vérifiées."
 }

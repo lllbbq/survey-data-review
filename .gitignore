@@ -1,3 +1,25 @@
+# Answers of respondents. Data and results must never be committed.
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.xlsm
+*.xlsb
+*.ods
+*.sav
+*.zsav
+*.por
+*.dta
+*.sas7bdat
+*.xpt
+*.jsonl
+*.guides.json
+*.guides.json.tmp
+analysis_data*
+survey-analysis-package*
+/package*/
+!/sample_survey.csv
+
 __pycache__/
 *.py[cod]
 .venv/
@@ -8,3 +30,5 @@ Thumbs.db
 build/
 dist/
 *.egg-info/
+.pytest_cache/
+.ruff_cache/

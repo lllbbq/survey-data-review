@@ -6,7 +6,9 @@ import math
 import re
 import unicodedata
 from collections import Counter
-from datetime import datetime
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import date, datetime
 from functools import cached_property
 
 import pandas as pd
@@ -18,6 +20,7 @@ from .reading import Survey
 
 CONTACT_DETAIL = re.compile(r"\S@\S+\.\S|\d(?:[\s().-]*\d){7,}")
 MOST_OPTIONS = 60
+NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?", re.ASCII | re.IGNORECASE)
 FINDING_COLUMNS = ["資料列位置", "題目欄位", "檢查項目", "待複核原因"]
 NOTICE_COLUMNS = ["題目欄位", "說明"]
 # code for programs: (name of the check, what is wrong)
@@ -38,13 +41,21 @@ def each(series: pd.Series, convert) -> pd.Series:
     return pd.Series(lookup[codes], index=series.index, dtype=object)
 
 
+def number_from(value: object) -> float | None:
+    """The number an answer consists of, in the digits of any script."""
+    text = unicodedata.normalize("NFKC", str(value)).strip()
+    if not text.isascii():
+        # Arabic writes the decimal mark as U+066B.
+        text = "".join(str(unicodedata.decimal(mark, mark)) for mark in text.replace("\u066b", "."))
+    number = float(text) if NUMBER.fullmatch(text) else math.inf
+    return number if math.isfinite(number) else None
+
+
 def to_number(series: pd.Series) -> pd.Series:
-    """Parse numbers, including full-width digits; anything else becomes missing."""
+    """Parse numbers; anything else becomes missing."""
     if pd.api.types.is_numeric_dtype(series.dtype):
         return pd.to_numeric(series, errors="coerce")
-    text = each(series, lambda value: None if value is None else unicodedata.normalize("NFKC", str(value)).strip())
-    numbers = pd.to_numeric(text, errors="coerce").astype(float)
-    numbers = numbers.where(numbers.abs() != math.inf)
+    numbers = each(series, lambda value: None if value is None else number_from(value)).astype(float)
     present = numbers.dropna()
     if present.mod(1).eq(0).all() and present.abs().lt(2**53).all():
         return numbers.astype("Int64")
@@ -56,16 +67,9 @@ def token(value: object, numeric: bool = False) -> tuple[str, object]:
     text = "" if pd.isna(value) else str(value).strip()
     if not text:
         return ("missing", "")
-    if numeric:
-        text = unicodedata.normalize("NFKC", text)
-    if numeric or isinstance(value, (int, float)):
-        try:
-            number = float(text)
-            if math.isfinite(number):
-                return ("number", number)
-        except ValueError:
-            pass
-    return ("text", text)
+    if (numeric or isinstance(value, (int, float))) and (number := number_from(text)) is not None:
+        return ("number", number)
+    return ("text", unicodedata.normalize("NFKC", text) if numeric else text)
 
 
 def split_choices(value: object, separator: str, allowed: set[str] | None = None) -> list[str]:
@@ -88,9 +92,14 @@ class Answers:
     """One survey under one codebook. Every step is calculated once and then shared."""
 
     def __init__(self, survey: Survey, codebook: pd.DataFrame | None = None) -> None:
-        self.survey, self.codebook = survey, codebook
-        self.specs = rows_of(codebook)
+        self.codebook, self.specs = codebook, rows_of(codebook)
         self._done: dict[tuple[str, str], pd.Series] = {}
+        # A decimal comma may have been read into items that hold no plain numbers.
+        text = {
+            item: survey.written[item] for item, spec in self.specs.items()
+            if item in survey.written and (spec["question_type"] != "numeric" or spec["value_codes"])
+        }
+        self.survey = replace(survey, frame=survey.frame.assign(**text)) if text else survey
 
     def _once(self, step: str, item: str, make) -> pd.Series:
         if (step, item) not in self._done:
@@ -103,10 +112,25 @@ class Answers:
     def coded(self) -> pd.DataFrame:
         """Answer wording replaced by its confirmed code; anything unknown stays as it is."""
         frame = self.survey.frame.copy()
-        for item, spec in self.specs.items():
-            if spec["value_codes"]:
-                frame[item] = each(frame[item], _coder(spec))
+        for item, convert in self.converters.items():
+            frame[item] = each(frame[item], convert)
         return frame
+
+    @cached_property
+    def converters(self) -> dict[str, Callable[[object], object]]:
+        """For each coded item, what turns an answer into its code."""
+        return {
+            item: _coder(spec, as_codes=self.entered[item] == "codes")
+            for item, spec in self.specs.items() if spec["value_codes"]
+        }
+
+    @cached_property
+    def entered(self) -> dict[str, str]:
+        """Whether a coded item was entered as wording or as codes, or that this is unclear."""
+        return {
+            item: _entered_as(spec, self.survey.frame[item].dropna().unique())
+            for item, spec in self.specs.items() if spec["value_codes"]
+        }
 
     @cached_property
     def prepared(self) -> pd.DataFrame:
@@ -174,6 +198,13 @@ class Answers:
             wrong |= ~each(series, lambda value: _is_date(value, str(spec["date_format"]))).astype(bool)
         return present & wrong
 
+    def unreadable(self, item: str) -> pd.Series:
+        """Answers in a numeric or coded item that are no number; the analysis files leave them blank."""
+        spec = self.specs[item]
+        if not self.counts_as_number(spec):
+            return pd.Series(False, index=self.coded.index)
+        return ~self.missing(item) & to_number(self.coded[item]).isna()
+
     def _rating(self, item: str) -> pd.Series:
         spec = self.specs[item]
         values = to_number(self.coded[item]).astype(float).mask(self.missing(item) | self.invalid(item))
@@ -227,10 +258,10 @@ class Answers:
             if spec["required"]:
                 broken = {"required_missing": self.missing(item), **broken}
             if expected := listed(spec["attention_answer"]):
-                series = self.coded[item]
-                numeric = spec["question_type"] == "numeric" or pd.api.types.is_numeric_dtype(series.dtype)
-                known = {token(value, numeric) for value in expected}
-                passed = each(series, lambda value: token(value, numeric) in known).astype(bool)
+                series, convert = self.coded[item], self.converters.get(item, lambda value: value)
+                numeric = self.counts_as_number(spec) or pd.api.types.is_numeric_dtype(series.dtype)
+                known = {token(convert(value), numeric) for value in expected}
+                passed = each(series, lambda value, numeric=numeric, known=known: token(value, numeric) in known).astype(bool)
                 broken["attention_failed"] = self.missing(item) | ~passed
             for code, mask in broken.items():
                 rows += [(row, item, *RULES[code], code) for row, hit in zip(numbers, mask) if hit]
@@ -241,6 +272,16 @@ class Answers:
         rows = []
         for item in items:
             series, spec = self.coded[item], self.specs.get(item)
+            if self.entered.get(item) == "unclear":
+                rows.append((item, Message(
+                    "有些答案既是選項文字，也是另一個選項的代碼，因此無法分辨，目前當作選項文字。"
+                    "若資料登錄的是代碼，請改寫 value_codes 的選項文字，例如把「1=2」改成「1 個=2」。"
+                )))
+            if self._may_be_choices(item):
+                rows.append((item, Message(
+                    "「1{mark}3」這類答案已依匯入設定讀成小數 1.3。若這是多選題，請設 question_type=multi_select，並把「{mark}」填入 multi_select_separator。",
+                    mark=self.survey.options.decimal_mark,
+                )))
             if pd.api.types.is_numeric_dtype(series.dtype) or (spec and spec["question_type"] != "numeric"):
                 continue
             present = series[~self.missing(item)]
@@ -250,6 +291,18 @@ class Answers:
             if note := _notice(present, numbers, len(present) - numbers, declared=spec is not None):
                 rows.append((item, note))
         return pd.DataFrame(rows, columns=NOTICE_COLUMNS, dtype=object)
+
+    def _may_be_choices(self, item: str) -> bool:
+        """Numbers read with a decimal comma that all look like two choices in order: 1,3 or 2,5."""
+        mark, spec = self.survey.options.decimal_mark, self.specs.get(item)
+        if mark == "." or item not in self.survey.written or (spec and spec["question_type"] != "numeric"):
+            return False
+        text = self.survey.written[item].dropna().astype(str)
+        pairs = text[text.str.contains(mark, regex=False)].str.split(mark, n=1, expand=True)
+        return bool(len(pairs)) and all(
+            re.fullmatch(r"[1-9]\d?", low.strip()) and re.fullmatch(r"[1-9]\d?", high.strip()) and int(low) < int(high)
+            for low, high in pairs.itertuples(index=False)
+        )
 
 
 def _notice(present: pd.Series, numbers: int, other: int, declared: bool) -> Message | None:
@@ -270,11 +323,34 @@ def _notice(present: pd.Series, numbers: int, other: int, declared: bool) -> Mes
     )
 
 
-def _coder(spec: dict[str, object]):
+def _wording(spec: dict[str, object]) -> tuple[dict[str, float], dict[str, float]]:
+    """All value codes, and those of real wordings in a form that can be compared."""
+    codes = {} if spec["value_codes"] == "#" else read_value_codes(spec["value_codes"])
+    return codes, {plain(label): code for label, code in codes.items() if label != "*"}
+
+
+def _entered_as(spec: dict[str, object], given: list[object]) -> str:
+    """Tell "2 children" entered as the code 3 from the code 2, by looking at the whole column.
+
+    This matters only when one option's wording is another option's code, as in ``0=1|1=2``.
+    """
+    codes, lookup = _wording(spec)
+    numbers = set(codes.values())
+    if all(number_from(label) in {None, code} or number_from(label) not in numbers for label, code in lookup.items()):
+        return "wording"
+    missing = {token(part, True) for part in listed(spec["missing_codes"])}
+    words = {plain(value) for value in given if token(value, True) not in missing} - {""}
+    only_codes = any(word not in lookup and number_from(word) in numbers for word in words)
+    only_wording = any(word in lookup and number_from(word) not in numbers for word in words)
+    if only_codes == only_wording:
+        return "unclear" if words else "wording"
+    return "codes" if only_codes else "wording"
+
+
+def _coder(spec: dict[str, object], as_codes: bool = False) -> Callable[[object], object]:
     """Turn one answer into its code. Answers that already are codes are accepted too."""
     from_number = spec["value_codes"] == "#"
-    codes = {} if from_number else read_value_codes(spec["value_codes"])
-    lookup = {plain(label): code for label, code in codes.items() if label != "*"}
+    codes, lookup = _wording(spec)
     numbers = set(codes.values())
     missing = {plain(part) for part in listed(spec["missing_codes"])}
     missing_numbers = {token(part, True) for part in missing}
@@ -285,7 +361,7 @@ def _coder(spec: dict[str, object]):
             return value
         if token(value, True) in missing_numbers and token(value, True)[0] == "number":
             return value
-        if word in lookup:
+        if word in lookup and not (as_codes and number_from(word) in numbers):
             return lookup[word]
         if from_number:
             written = number_in(value)
@@ -297,6 +373,9 @@ def _coder(spec: dict[str, object]):
 
 
 def _is_date(value: object, layout: str) -> bool:
+    # A date cell of a spreadsheet is a date, however it is shown.
+    if isinstance(value, date):
+        return True
     try:
         datetime.strptime(str(value).strip(), layout)
     except ValueError:

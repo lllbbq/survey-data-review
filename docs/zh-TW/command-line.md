@@ -113,6 +113,8 @@ survey-data-review build responses.csv --codebook codebook.csv --id-column ID --
 > [!WARNING]
 > 品質檢查無法判斷問卷是否由 AI 代填。在我們的測試中，它能發現隨機亂填、複製的列和批次產生的資料，但發現不了性格前後一致的模擬受訪者。
 
+回覆非常多時，近似複製只在每 10,000 份連續回覆之內比對，相似文字則是每 5,000 份。`partly_checked` 會說明是否如此。
+
 結果存在資料旁的 `responses.csv.guides.json`。沒有完成的引導會記在 `manifest.json`。
 
 ## 隱私與可重現

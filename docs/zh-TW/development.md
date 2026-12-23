@@ -9,7 +9,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ~~~
 
-每次推送到 `main`，都會在 Python 3.10 和 3.12 上執行測試，並建立容器。發布新版本時，容器會上傳到 `ghcr.io/lllbbq/survey-data-review`。
+每次推送到 `main`，都會在 Python 3.10 和 3.12 上執行測試，並建立和啟動容器。發布新版本時，會先執行同樣的檢查，再把容器上傳到 `ghcr.io/lllbbq/survey-data-review`。只有正式版本會成為 `latest`，預先發布版請用版本號取得。
 
 ## 程式結構
 

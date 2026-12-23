@@ -105,6 +105,10 @@ ISSUES = {
     "abbreviation": ("受訪者可能不懂縮寫：{value}", "Respondents may not know this abbreviation: {value}"),
     "identifier": ("會收集可辨識個人的資料。請確認必要性，並在同意說明中交代。", "Collects data that identifies a person. Make sure it is needed and explained in the consent text."),
     "sensitive": ("敏感題應允許不作答：加入「不想回答」，或設為非必答。", "A sensitive question should be optional: add \"prefer not to answer\" or make it not required."),
+    "number_codes": (
+        "選項「{value}」的文字是數字，卻也是另一個選項的代碼，登錄後無法分辨。請讓代碼等於這個數字，或改寫文字，例如「1 個」。",
+        "The option {value} is worded as a number that is also another option's code, so answers could not be told apart. Use the number itself as its code, or change the wording, for example to 1 child.",
+    ),
     "options_overlap": ("選項範圍重疊：{value}", "Options overlap: {value}"),
     "options_gap": ("選項之間有缺口：{value}", "Options leave a gap: {value}"),
     "multi_none": ("複選題沒有「以上皆非」或類似選項，無法區分「都不符合」和「漏答」。", "This multi-select has no \"none of these\", so \"none apply\" and \"skipped\" look alike."),
@@ -150,7 +154,7 @@ RESPONDENT = {
         "agree": "동의합니다", "disagree": "동의하지 않습니다",
         "single": "하나만 선택", "multi": "해당하는 것을 모두 선택", "optional": "선택 응답",
         "only_if": "{number}번 문항에서 {answers}에 응답한 분만 답해 주십시오.",
-        "range": "{low}~{high}", "date": "______년 ____월 ____일", "closing": "설문에 참여해 주셔서 감사합니다.",
+        "range": "{low}~{high}", "at_least": "{low} 이상", "at_most": "{high} 이하", "date": "______년 ____월 ____일", "closing": "설문에 참여해 주셔서 감사합니다.",
         "draft": "초안 – 배포 금지", "item": "문항",
     },
     "zh-Hant": {
@@ -162,7 +166,7 @@ RESPONDENT = {
         "agree": "同意", "disagree": "不同意",
         "single": "請選一項", "multi": "可複選", "optional": "可不作答",
         "only_if": "第 {number} 題回答{answers}者請作答。",
-        "range": "{low}～{high}", "date": "______年____月____日", "closing": "感謝您填寫問卷。",
+        "range": "{low}～{high}", "at_least": "{low} 以上", "at_most": "{high} 以下", "date": "______年____月____日", "closing": "感謝您填寫問卷。",
         "draft": "草稿－請勿發放", "item": "題目",
     },
     "zh-Hans": {
@@ -174,7 +178,7 @@ RESPONDENT = {
         "agree": "同意", "disagree": "不同意",
         "single": "请选一项", "multi": "可多选", "optional": "可不作答",
         "only_if": "第 {number} 题回答{answers}者请作答。",
-        "range": "{low}～{high}", "date": "______年____月____日", "closing": "感谢您填写问卷。",
+        "range": "{low}～{high}", "at_least": "{low} 以上", "at_most": "{high} 以下", "date": "______年____月____日", "closing": "感谢您填写问卷。",
         "draft": "草稿－请勿发放", "item": "题目",
     },
     "en": {
@@ -186,7 +190,7 @@ RESPONDENT = {
         "agree": "I agree", "disagree": "I do not agree",
         "single": "Choose one", "multi": "Choose all that apply", "optional": "Optional",
         "only_if": "Answer only if you chose {answers} in question {number}.",
-        "range": "{low} to {high}", "date": "Year ______  Month ____  Day ____", "closing": "Thank you for completing this questionnaire.",
+        "range": "{low} to {high}", "at_least": "{low} or more", "at_most": "up to {high}", "date": "Year ______  Month ____  Day ____", "closing": "Thank you for completing this questionnaire.",
         "draft": "DRAFT – do not distribute", "item": "Item",
     },
 }

@@ -47,6 +47,8 @@ The encoding is detected automatically. If characters look wrong, choose one of 
 
 - Codes with leading zeros, such as `007`, stay text, so they do not change.
 - A cell that holds only spaces counts as missing.
+- Digits of any script, such as `٣` or `३`, count as numbers in numeric items.
+- With a decimal comma, `1,3` is read as the number 1.3. If the item is multiple choice, set its type to `multi_select`, and the answer stays two choices.
 - Text answers are never recoded without your confirmation.
 - If a platform exports one column per option, those columns stay separate.
 - Your original file is never changed.

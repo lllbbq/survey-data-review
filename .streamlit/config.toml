@@ -23,4 +23,6 @@ gatherUsageStats = false
 toolbarMode = "minimal"
 
 [server]
+# Only this computer can open the page. To share it on purpose: --server.address=0.0.0.0
+address = "localhost"
 maxUploadSize = 200

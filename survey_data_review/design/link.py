@@ -9,6 +9,7 @@ from datetime import date
 import pandas as pd
 
 from .. import guides
+from ..codebook import shown
 from ..reading import Survey
 from . import output
 from .draft import questions_of
@@ -30,7 +31,9 @@ def match_columns(spec: dict, columns: list[str]) -> tuple[dict[str, str], dict[
     found: dict[str, str] = {}
     unclear: dict[str, list[str]] = {}
     for code, text in wanted.items():
-        start = re.compile(re.escape(_plain(code)) + r"(?:$|[\s.:)\]\-、。]+)")
+        # A code such as AGE is also a word, so it needs a mark after it; TR1 does not.
+        after = r"(?:$|[\s.:)\]\-、。])" if re.search(r"\d", code) else r"\s*(?:$|[.:)\]\-、。])"
+        start = re.compile(re.escape(_plain(code)) + after)
         candidates = [column for column in columns if start.match(plain[column])]
         if not candidates:
             wording = _plain(text)
@@ -48,7 +51,7 @@ def match_columns(spec: dict, columns: list[str]) -> tuple[dict[str, str], dict[
 
 def _values(series: pd.Series) -> pd.Series:
     if pd.api.types.is_numeric_dtype(series.dtype):
-        return series.dropna().map(lambda value: f"{float(value):g}")
+        return series.dropna().map(lambda value: shown(float(value)))
     return series.dropna().astype(str).str.strip()
 
 

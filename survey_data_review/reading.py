@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -62,6 +63,9 @@ class Survey:
     labels: dict[str, str] = field(default_factory=dict)
     value_labels: dict[str, dict[object, str]] = field(default_factory=dict)
     second_header_likely: bool = False
+    # The text of columns whose numbers were read with a decimal comma or a thousands mark. An item
+    # that turns out to be no number, such as "1,3" for two choices, gets its text back.
+    written: dict[str, pd.Series] = field(default_factory=dict)
 
     @property
     def extension(self) -> str:
@@ -93,7 +97,7 @@ def read_survey(name: str, content: bytes, options: ImportOptions | None = None)
     if extension in TEXT_FILES:
         rows, survey.encoding = _text_rows(content, extension, options)
         marks = options.decimal_mark, THOUSANDS[options.thousands_mark]
-        _fill(survey, rows, lambda frame: _numbers_in_text(frame.astype("string"), *marks))
+        _fill(survey, rows, lambda frame: _numbers_in_text(frame.astype("string"), *marks, survey.written))
     elif extension in SHEET_ENGINES:
         rows = _sheet_rows(content, extension, options.sheet)
         _fill(survey, rows, lambda frame: _tidy(_numbers_in_text(frame.infer_objects())))
@@ -288,36 +292,62 @@ def _names(header: list[object], subheader: list[object] = ()) -> list[str]:
 # Values
 
 
-def _numbers_in_text(frame: pd.DataFrame, decimal_mark: str = ".", thousands_mark: str | None = None) -> pd.DataFrame:
+def _numbers_in_text(
+    frame: pd.DataFrame, decimal_mark: str = ".", thousands_mark: str | None = None,
+    written: dict[str, pd.Series] | None = None,
+) -> pd.DataFrame:
     """Turn text columns into numbers where nothing is lost, such as the zero in 007."""
     converted = frame.copy()
-    if thousands_mark == decimal_mark:
-        thousands_mark = None
+    marks = decimal_mark, None if thousands_mark == decimal_mark else thousands_mark
     for column in converted.columns:
         series = converted[column]
         if not (pd.api.types.is_object_dtype(series.dtype) or isinstance(series.dtype, pd.StringDtype)):
             continue
         raw = series.astype("string").str.strip()
         tokens = raw[raw.notna() & raw.ne("")]
-        if tokens.empty:
+        plain, usable = _plain_numbers(tokens, *marks)
+        if usable.empty or not usable.any():
             continue
-        plain = tokens
-        if thousands_mark:
-            plain = plain.str.replace(thousands_mark, "", regex=False)
-        if decimal_mark != ".":
-            plain = plain.str.replace(decimal_mark, ".", regex=False)
-        numbers = pd.to_numeric(plain, errors="coerce")
-        zero_first = tokens.str.match(r"^[+-]?0\d+$")
-        # "inf" and "infinity" are words here, not numbers.
-        safe = numbers.notna().all() and not zero_first.any() and numbers.astype(float).abs().ne(math.inf).all()
-        if safe and not tokens.str.match(r"^[+-]?\d{16,}$").any():
+        if usable.all():
             converted[column] = pd.to_numeric(plain.reindex(raw.index), errors="coerce")
-        elif thousands_mark or decimal_mark != ".":
+        elif marks != (".", None) and usable.mean() >= 0.5:
             # Keep stray text, but give numeric answers a mark that every tool reads.
-            usable = numbers.notna() & ~zero_first
-            if usable.mean() >= 0.5:
-                converted.loc[usable[usable].index, column] = plain[usable]
+            converted.loc[usable[usable].index, column] = plain[usable]
+        else:
+            continue
+        if written is not None and plain[usable].ne(tokens[usable]).any():
+            written[column] = series
     return converted
+
+
+def _plain_numbers(tokens: pd.Series, decimal_mark: str, thousands_mark: str | None) -> tuple[pd.Series, pd.Series]:
+    """The answers with a decimal point only, and which of them are quantities."""
+    plain = tokens
+    if thousands_mark:
+        plain = plain.str.replace(thousands_mark, "", regex=False)
+    if decimal_mark != ".":
+        plain = plain.str.replace(decimal_mark, ".", regex=False)
+        # Three numbers in one answer are several choices, so none in this column is a decimal number.
+        if tokens.str.fullmatch(rf"\d+(?:{re.escape(decimal_mark)}\s?\d+){{2,}}").any():
+            return tokens, pd.Series(False, index=tokens.index)
+    numbers = pd.to_numeric(plain, errors="coerce")
+    if thousands_mark or decimal_mark != ".":
+        numbers = numbers.where(tokens.str.fullmatch(_number_pattern(decimal_mark, thousands_mark)))
+    # Neither 007, a class called 1E2, nor a long ID is a quantity, and "inf" is a word.
+    named = tokens.str.match(r"^(?:[+-]?0\d+|\d+[eE]\d+|[+-]?\d{16,})$")
+    return plain, numbers.notna() & ~named & numbers.astype(float).abs().ne(math.inf)
+
+
+def _number_pattern(decimal_mark: str, thousands_mark: str | None) -> str:
+    """Numbers with these marks. A thousands mark needs groups, so 1,3 is not thirteen."""
+    whole, point = r"\d+", re.escape(decimal_mark)
+    if thousands_mark:
+        group = re.escape(thousands_mark)
+        whole = rf"(?:\d{{1,3}}(?:{group}\d{{2,3}})*{group}\d{{3}}|\d+)"
+    if thousands_mark != "." and decimal_mark != ".":
+        # Some columns of the same file may use a point.
+        point = rf"[{point}.]"
+    return rf"[+-]?(?:{whole}(?:{point}\d*)?|{point}\d+)(?:[eE][+-]?\d+)?"
 
 
 def _tidy(frame: pd.DataFrame) -> pd.DataFrame:

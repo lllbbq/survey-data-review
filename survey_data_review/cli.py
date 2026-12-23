@@ -14,7 +14,10 @@ from collections import Counter
 from dataclasses import asdict, fields, replace
 from pathlib import Path
 
+import pandas as pd
+
 from . import __version__, codebook, guides, inspection, models, verification
+from .answers import Answers
 from .cli_guides import (
     answer_command, guide_command, guide_decisions, guide_summary, guide_warnings, model_command, quality_command,
 )
@@ -25,7 +28,7 @@ from .command import (
     write_folder, write_new,
 )
 from .files import csv_export
-from .i18n import localize_frame, told
+from .i18n import Problem, localize_frame, told
 from .package import VerificationError, add_verification, package_files
 from .reading import Survey
 from .review import Review, ReviewOptions, run_config, run_review
@@ -129,9 +132,9 @@ def decisions(review: Review, record: dict, lang: str) -> list[Result]:
             item: [option or "*" for option, _ in parts] for item, parts in answers.choices.items() if item in specs
         },
         "attention_checks": given("attention_answer"),
-        "text_as_missing": [
-            item for item in review.notices["題目欄位"] if item in specs and specs[item]["question_type"] == "numeric"
-        ],
+        "text_as_missing": [item for item in specs if answers.unreadable(item).any()],
+        "code_or_wording": [item for item in specs if answers.entered.get(item) == "unclear"],
+        "outside_rules": outside_rules(review, list(specs)),
         "review_rules": {
             **{name: getattr(options, name) for name in ("missing_threshold", "answered_share", "run_threshold", "minimum_seconds")},
             "same_answer_groups": review.groups,
@@ -139,6 +142,16 @@ def decisions(review: Review, record: dict, lang: str) -> list[Result]:
     }
     found = [{"code": code, "question": say(code, lang), "value": value} for code, value in values.items() if value]
     return found + guide_decisions(record, review, lang)
+
+
+def outside_rules(review: Review, items: list[str]) -> dict[str, Result]:
+    """Answers that break a rule of the codebook but stay in the analysis files, such as 55 for 5."""
+    found, numbers = {}, review.survey.row_numbers
+    for item in items:
+        wrong = review.answers.invalid(item) & ~review.answers.unreadable(item)
+        if rows := [row for row, hit in zip(numbers, wrong) if hit]:
+            found[item] = {"count": len(rows), "rows": rows[:20]}
+    return found
 
 
 def review_warnings(review: Review, lang: str) -> list[Result]:
@@ -179,6 +192,8 @@ def review_warnings(review: Review, lang: str) -> list[Result]:
     suspects = {item: inspection.possible_missing_codes(review.answers.prepared[item]) for item in items}
     if told_codes := [f"{item} = {', '.join(map(str, codes))}" for item, codes in suspects.items() if codes]:
         warnings.append(warn("possible_missing", lang, codes="; ".join(told_codes)))
+    if review.options.run_threshold and not review.settings["longest_run_items"]:
+        warnings.append(warn("run_unchecked", lang))
     if review.durations is not None and (unread := int(review.durations.isna().sum())):
         warnings.append(warn("time_unreadable", lang, count=unread))
     return warnings
@@ -318,6 +333,16 @@ def build_command(args: argparse.Namespace) -> Result:
     }
 
 
+def as_packaged(survey: Survey, files: dict[str, bytes]) -> pd.DataFrame:
+    """The source as the package's codebook reads it: 1,3 may be a number or two choices."""
+    try:
+        book = codebook.parse_codebook(files["questionnaire_codebook.csv"], list(survey.frame.columns))
+    except (KeyError, Problem):
+        # A lost or edited codebook is reported by the other checks.
+        return survey.frame
+    return Answers(survey, book).survey.frame
+
+
 def verify_command(args: argparse.Namespace) -> Result:
     """Check a package again later, for example after it was copied or handed over."""
     lang, folder = args.lang, Path(args.package)
@@ -343,7 +368,7 @@ def verify_command(args: argparse.Namespace) -> Result:
         if hashlib.sha256(read_bytes(args.source, lang)).hexdigest() != source_hash:
             raise fail("other_source", lang)
         args.file = args.source
-        source = load(args, read_config(str(folder / "run_config.json"), lang))[0].frame
+        source = as_packaged(load(args, read_config(str(folder / "run_config.json"), lang))[0], files)
     result = verification.verify(files, source)
     passed = bool(result["passed"]) and not changed
     return {

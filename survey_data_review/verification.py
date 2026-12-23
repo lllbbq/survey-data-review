@@ -16,6 +16,7 @@ import re
 import tempfile
 import unicodedata
 from collections import Counter
+from functools import cache
 from pathlib import Path
 
 import pandas as pd
@@ -23,6 +24,8 @@ import pandas as pd
 VERSION = 1
 TOLERANCE = 1e-6
 DATA_FILES = ("R", "Python", "SPSS", "MATLAB")
+# These hold the design of the study, which is no answer of a respondent.
+BY_THE_RESEARCHER = ("question_sources.csv", "research_model.md", "research_model.json", "review_settings.json")
 NOT_CHECKED = (
     "The scripts for R, Python, SPSS, and MATLAB were not run.",
     "Whether the codebook, scales, and scores are right for the study is the researcher's decision.",
@@ -40,8 +43,11 @@ def _table(content: bytes) -> tuple[list[str], list[list[str]]]:
 
 
 def _number(text: object) -> float | None:
+    plain = unicodedata.normalize("NFKC", str(text)).strip()
+    # Arabic, Persian, or Hindi digits count; Python's own 1_000 does not.
+    plain = "".join(f"{unicodedata.digit(mark)}" if mark.isdecimal() else mark for mark in plain)
     try:
-        value = float(unicodedata.normalize("NFKC", str(text)).strip())
+        value = float(plain.replace("\u066b", ".").replace("_", "?"))
     except ValueError:
         return None
     return value if math.isfinite(value) else None
@@ -67,20 +73,18 @@ def _unguard(text: str) -> str:
 
 
 def _word(text: object) -> str:
-    plain = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(text))).strip()
-    return plain.strip(".。!").casefold()
+    return " ".join(unicodedata.normalize("NFKC", str(text)).split()).strip(" .。!").casefold()
 
 
 def _written_score(word: str) -> float | None:
     """The number an answer starts with, such as "5점" or "5. agree", or ends with: "agree (5)"."""
-    start = re.match(r"(\d+)(.*)$", word)
+    start = re.match(r"(\d{1,2})(?!\d)(.*)$", word)
     if start:
-        rest = start[2].strip()
-        after = start[2].lstrip(" .):-")
-        separated = start[2][:1] in {" ", ".", ")", ":", "-"} and after and not after[0].isdigit()
-        if rest in {"", "점", "分", "點", "点", "point", "points"} or separated:
+        after = start[2].lstrip(" .):-~〜–—")
+        separated = after != start[2] and after and not after[0].isdecimal()
+        if start[2].strip() in {"", "점", "分", "點", "点", "point", "points"} or separated:
             return float(start[1]) if int(start[1]) <= 11 else None
-    end = re.search(r"\((\d+)\)$", word)
+    end = re.search(r"\D\((\d{1,2})\)$", word)
     return float(end[1]) if end and int(end[1]) <= 11 else None
 
 
@@ -110,6 +114,7 @@ class _Package:
             for row in self.items
         }
         self.imported = self.columns("analysis_data.csv")
+        self.as_codes = {name for name, spec in self.specs.items() if spec and _holds_codes(spec, self.imported[name])}
         self.ready = self.columns("analysis_data_Python.csv")
         self.known: dict[tuple[str, str], tuple[str | float | None, bool]] = {}
 
@@ -142,7 +147,7 @@ class _Package:
             return None, False
         if spec is None or not (spec["question_type"] == "numeric" or spec["value_codes"]):
             return (_number(text) if numeric else text), False
-        value = _coded(text, spec["value_codes"])
+        value = _coded(text, spec["value_codes"], name in self.as_codes)
         number = value if isinstance(value, float) else _number(value)
         if number is None:
             return None, True
@@ -162,7 +167,29 @@ def _means_no_answer(text: str, spec: dict[str, str], numeric: bool) -> bool:
     return False
 
 
-def _coded(text: str, codes: str) -> str | float:
+def _code_table(codes: str) -> dict[str, float]:
+    pairs = [part.rpartition("=") for part in codes.split("|") if part.strip()]
+    return {_word(label): float(code) for label, _, code in pairs}
+
+
+def _holds_codes(spec: dict[str, str], texts: list[str]) -> bool:
+    """Whether answers such as 1 are codes, although another option is worded "1".
+
+    Some answer must be possible only as a code, and none only as a wording.
+    """
+    if spec["value_codes"] in {"", "#"}:
+        return False
+    table = _code_table(spec["value_codes"])
+    known = {word: _number(word) in table.values() for word in table if word != "*"}
+    if not any(fits and _number(word) != table[word] for word, fits in known.items()):
+        return False
+    given = {_word(_unguard(text)) for text in set(texts) if text.strip() and not _means_no_answer(_unguard(text), spec, True)}
+    if any(not known.get(word, True) for word in given):
+        return False
+    return any(word not in known and _number(word) in table.values() for word in given)
+
+
+def _coded(text: str, codes: str, as_codes: bool = False) -> str | float:
     """The score that the codebook gives this wording, or the text itself."""
     word, number = _word(text), _number(text)
     if not codes:
@@ -170,11 +197,11 @@ def _coded(text: str, codes: str) -> str | float:
     if codes == "#":
         written = _written_score(word)
         return text if written is None else written
-    pairs = [part.rpartition("=") for part in codes.split("|") if part.strip()]
-    table = {_word(label): float(code) for label, _, code in pairs}
-    if word in table and word != "*":
+    table = _code_table(codes)
+    is_code = number is not None and number in table.values()
+    if word in table and word != "*" and not (as_codes and is_code):
         return table[word]
-    if number is not None and number in table.values():
+    if is_code:
         return number
     return table.get("*", text)
 
@@ -289,23 +316,44 @@ def _sav_agrees(package: _Package, _source: pd.DataFrame | None) -> str:
 
 
 def _rules_reported(package: _Package, _source: pd.DataFrame | None) -> str:
-    found: dict[str, int] = {}
-    for row in package.rows("codebook_findings.csv")[1]:
-        # The other columns are in the language of the report.
-        if row[-1] == "option_or_range":
-            found[_unguard(row[1])] = found.get(_unguard(row[1]), 0) + 1
+    # The other columns are in the language of the report.
+    found = Counter((_unguard(row[1]), row[-1]) for row in package.rows("codebook_findings.csv")[1])
     total = 0
     for row in package.items:
         name, spec = row["analysis_variable"], package.specs[row["analysis_variable"]]
-        if spec is None or not (spec["question_type"] == "numeric" or spec["value_codes"]):
+        if spec is None:
             continue
-        broken = sum(
-            count for text, count in Counter(package.imported[name]).items() if package.expected(name, text)[1]
-        )
-        reported = found.get(_unguard(row["original_column_name"]), 0)
+        column, answers = _unguard(row["original_column_name"]), Counter(package.imported[name])
+        if spec["attention_answer"]:
+            failed, reported = sum(answers.values()) - _passed(package, name, answers), found[column, "attention_failed"]
+            _need(failed == reported, f"{name}: {failed} attention checks failed, {reported} are reported")
+        if not (spec["question_type"] == "numeric" or spec["value_codes"]):
+            continue
+        broken = sum(count for text, count in answers.items() if package.expected(name, text)[1])
+        reported = found[column, "option_or_range"]
         _need(broken == reported, f"{name}: {broken} answers break a rule, {reported} are reported")
         total += broken
     return f"{total} rule-breaking answers, all reported"
+
+
+def _passed(package: _Package, name: str, answers: Counter) -> int:
+    """How many gave an answer that the attention check asks for, as a code or in its wording."""
+    spec = package.specs[name]
+    numeric = name in package.numeric
+
+    def comparable(text: str) -> str | float:
+        value = _coded(text, spec["value_codes"], name in package.as_codes)
+        number = value if isinstance(value, float) else _number(value) if numeric else None
+        return value.strip() if number is None else number
+
+    wanted = {
+        comparable(part.strip()) for part in spec["attention_answer"].split("|")
+        if part.strip() and not _means_no_answer(part.strip(), spec, numeric)
+    }
+    return sum(
+        count for text, count in answers.items()
+        if text.strip() and not _means_no_answer(_unguard(text), spec, numeric) and comparable(_unguard(text)) in wanted
+    )
 
 
 def _valid(package: _Package, name: str) -> list[float | None]:
@@ -440,11 +488,6 @@ def _left_out(package: _Package, _source: pd.DataFrame | None) -> str:
 
 def _text_private(package: _Package, _source: pd.DataFrame | None) -> str:
     """Long answers that one person wrote must appear in the data files only."""
-    known = {_word(row["original_column_name"]) for row in package.items}
-    for spec in package.codebook.values():
-        known.add(_word(spec["question_text"]))
-        for part in (spec["value_codes"] + "|" + spec["allowed_values"]).split("|"):
-            known.add(_word(part.rpartition("=")[0] or part))
     counts = []
     for name in package.imported:
         if name in package.numeric:
@@ -459,17 +502,47 @@ def _text_private(package: _Package, _source: pd.DataFrame | None) -> str:
     shared = {text for count in counts for text, times in count.items() if times > 1}
     private = {
         text for count in counts for text in count
-        if text not in shared and len(text) >= 12 and _word(text) not in known
+        if text not in shared and len(text) >= 12
     }
     others = {
         path: html.unescape(content.decode("utf-8", errors="ignore"))
-        for path, content in package.files.items() if not path.startswith("analysis_data")
+        for path, content in package.files.items() if not path.startswith("analysis_data") and path not in BY_THE_RESEARCHER
     }
     together = "\0".join(others.values())
     leaked = [text for text in private if text in together]
+    if leaked:
+        # An ordinary phrase such as "customer service" may also be part of a question or of the report.
+        known = _known_words(package)
+        leaked = [text for text in leaked if _word(text) not in known]
     where = sorted(path for path, shown in others.items() if any(text in shown for text in leaked))
     _need(not leaked, f"{len(leaked)} individual answers are repeated in: {', '.join(where)}")
     return f"{len(private)} long individual answers stay in the data files"
+
+
+def _strings(value: object) -> list[str]:
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _strings(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in _strings(item)]
+    return [value] if isinstance(value, str) else []
+
+
+def _known_words(package: _Package) -> str:
+    """What the researcher and this program wrote. A phrase from here gives nobody away."""
+    texts = [*_strings(package.settings), *_strings(list(package.codebook.values())), *_program_words()]
+    texts += [row[key] for row in package.items for key in ("original_column_name", "variable_label")]
+    items = {row["analysis_variable"] for row in package.items}
+    if "value_labels.csv" in package.files:
+        texts += [row["label"] for row in package.records("value_labels.csv") if row["analysis_variable"] in items]
+    texts += [package.files[name].decode("utf-8", errors="ignore") for name in BY_THE_RESEARCHER if name in package.files]
+    return "\0".join(map(_word, texts))
+
+
+@cache
+def _program_words() -> tuple[str, ...]:
+    folder = Path(__file__).parent
+    places = (*folder.glob("*.py"), *folder.glob("templates/*"), *folder.glob("locales/*.json"))
+    return tuple(path.read_text(encoding="utf-8") for path in places if path.is_file())
 
 
 CHECKS = (

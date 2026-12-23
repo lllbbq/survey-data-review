@@ -143,6 +143,10 @@ TEXT = {
         "有 {count} 列的作答時間無法讀取，未檢查。",
         "Completion time could not be read in {count} rows; they were not checked.",
     ),
+    "run_unchecked": (
+        "沒有量尺題，因此沒有檢查連續相同答案。可用 --rating-item 指定題目。",
+        "There are no rating items, so runs of identical answers were not checked. Name items with --rating-item.",
+    ),
     "verification_failed": (
         "資料包未通過自動驗證，因此沒有寫入任何檔案。未通過：{checks}",
         "The package failed the automatic check, so nothing was written. Failed: {checks}",
@@ -189,8 +193,16 @@ TEXT = {
     "reverse_items": ("這些題目是否需要反向計分？", "Are these items reverse scored?"),
     "attention_checks": ("這些注意力檢測題的正確答案是否正確？", "Are these the expected attention-check answers?"),
     "text_as_missing": (
-        "這些數值題含有無法轉成數字的答案，將視為缺失。是否正確？",
-        "These numeric items hold answers that are not numbers, which will count as missing. Is that right?",
+        "這些題目含有無法轉成數字的答案，將視為缺失。是否正確？",
+        "These items hold answers that are not numbers, which will count as missing. Is that right?",
+    ),
+    "code_or_wording": (
+        "這些題目的答案既可能是選項文字，也可能是另一個選項的代碼，目前當作選項文字。資料登錄的是哪一種？若是代碼，請改寫 value_codes 的選項文字，例如把「1=2」改成「1 個=2」。",
+        "Answers to these items could be an option's wording or another option's code; they are read as wording. Which was entered? If codes, change the wording in value_codes, for example from 1=2 to 1 child=2.",
+    ),
+    "outside_rules": (
+        "這些答案超出題目字典的範圍或選項，但會原樣留在分析檔並計入平均數，只有量表分數不計入。是否要保留？若要留白，請把該數值加入 missing_codes。",
+        "These answers are outside the range or options in the codebook. They stay in the analysis files and count in the means; only scale scores leave them out. Keep them? To blank a value, add it to missing_codes.",
     ),
     "review_rules": ("這些複核門檻是否合適？", "Are these review thresholds suitable?"),
 }

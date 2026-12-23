@@ -19,6 +19,8 @@ python -m streamlit run app.py
 
 Run this in the project folder and open the address it prints. The menu at the top right changes the language. To look around first, press **Try it with sample data**; the pictures on this page show that sample.
 
+Only your own computer can open the page. To share it in a network you trust, add `--server.address=0.0.0.0`.
+
 ## Step 1: Import
 
 Choose the file you exported from the survey platform. Files up to 200 MB are accepted. Compare the column names and the first five responses with your original.
@@ -36,6 +38,8 @@ If names or text look wrong, open **Something wrong? Adjust the import settings*
 | Unreadable characters | **Text encoding** |
 | Everything is in one column | **Delimiter** |
 | `3,5` should be 3.5 | **Decimal mark** |
+
+These settings belong to one file. The next file starts with the usual ones.
 
 More about file types and platforms: [Importing files](importing.md).
 

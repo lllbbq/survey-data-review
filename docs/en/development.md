@@ -9,7 +9,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ~~~
 
-Every push to `main` runs the tests on Python 3.10 and 3.12 and builds the container. Publishing a release uploads the container to `ghcr.io/lllbbq/survey-data-review`.
+Every push to `main` runs the tests on Python 3.10 and 3.12 and builds and starts the container. Publishing a release runs the same checks and then uploads the container to `ghcr.io/lllbbq/survey-data-review`. Only a full release becomes `latest`; a pre-release is reachable by its version.
 
 ## Code layout
 

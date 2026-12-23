@@ -14,7 +14,7 @@ from .answers import Answers
 from .i18n import Listing, Message, Remark
 from .reading import Survey, THOUSANDS
 
-SETTINGS_VERSION = 6
+SETTINGS_VERSION = 7
 
 
 @dataclass
@@ -78,6 +78,8 @@ def review_answers(answers: Answers, options: ReviewOptions) -> Review:
     rating = options.rating_items
     if rating is None:
         rating = checks.suggest_rating_items(answers.prepared, items)
+    # A run of identical answers follows the questionnaire, not the order in which items were named.
+    rating = [name for name in survey.frame.columns if name in set(rating)]
     groups = checks.straightline_groups(items, rating, answers.specs, asked_for=options.rating_items is not None)
     durations = completion_times(survey.frame, options)
     flags, codes = flag_rows(answers, options, groups, rating, durations)
@@ -184,6 +186,7 @@ def _settings(review: Review, rating: list[str]) -> dict[str, object]:
     survey, options, source = review.survey, review.options, review.survey.options
     return {
         "schema_version": SETTINGS_VERSION,
+        "input_name": survey.name,
         "input_format": survey.extension.lstrip("."),
         "worksheet": source.sheet,
         "header_row": source.header_row,

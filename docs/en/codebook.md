@@ -25,7 +25,7 @@ Only `variable` is required. Leave a field empty when it does not apply.
 | `scale_name` | The scale the item belongs to | `Trust` |
 | `reverse_scored` | `yes` for a reverse-scored item. Needs a scale, a minimum, and a maximum | `yes` |
 | `multi_select_separator` | The mark between several choices in one cell | `;` |
-| `attention_answer` | The correct answer of an attention check. Other answers are marked | `4` |
+| `attention_answer` | The correct answer of an attention check, as wording or code. Other answers are marked | `4` |
 | `date_format` | Expected form of a date | `%Y-%m-%d` |
 
 ## From wording to scores
@@ -37,6 +37,7 @@ Strongly disagree=1|Disagree=2|Neutral=3|Agree=4|Strongly agree=5
 ~~~
 
 - Answers that are already codes are accepted.
+- When an option is worded as a number, use that number as its code: `0=0|1=1|2=2|3 or more=3`. With codes such as `0=1|1=2`, the answer `1` could mean either; the tool looks at the whole column and asks you when it cannot tell.
 - Use `#` alone when the number is part of the answer, as in `5점` or `④ Agree`.
 - In a category item, `*=9` gives every other answer the code 9.
 - Answers without a code are listed as findings and left blank in the analysis files. So is text in a numeric item.
